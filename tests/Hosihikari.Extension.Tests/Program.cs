@@ -1,5 +1,6 @@
 using Hosihikari.Extension.Abstractions;
 using Hosihikari.Extension.Async;
+using Hosihikari.Extension.Command;
 using Hosihikari.Extension.Event;
 using Hosihikari.Extension.Hook;
 using Hosihikari.Extension.UI;
@@ -40,6 +41,7 @@ Check("event starts unavailable", !EventExtension.IsAvailable);
 Check("async starts unavailable", !AsyncExtension.IsAvailable);
 Check("hook starts unavailable", !HookExtension.IsAvailable);
 Check("ui starts unavailable", !UiExtension.IsAvailable);
+Check("command starts unavailable", !CommandExtension.IsAvailable);
 
 // The unavailable path is loud and names the capability.
 Check(
@@ -70,6 +72,16 @@ Check(
     "ui show throws",
     Throws<CarrierCapabilityUnavailableException>(() =>
         UiExtension.ShowActionForm(new FakePlayer(), new ActionFormDefinition("t", "c", []))
+    )
+);
+Check(
+    "command service throws",
+    Throws<CarrierCapabilityUnavailableException>(() => _ = CommandExtension.Service)
+);
+Check(
+    "command register throws",
+    Throws<CarrierCapabilityUnavailableException>(() =>
+        CommandExtension.Register(new CommandDefinition("probe", "d"), _ => { })
     )
 );
 
@@ -173,6 +185,39 @@ ui.Submit!.Invoke(new ActionFormResponse(1));
 ui.Close!.Invoke();
 Check("ui forwards the submit callback", chosen is { ButtonIndex: 1 });
 Check("ui forwards the close callback", closed);
+
+// Command: the definition and the handler reach the adapter unchanged, and the context reads
+// its arguments back with the declared kinds.
+var commands = new FakeCommandService();
+CommandExtension.Use(commands);
+Check("command is available after Use", CommandExtension.IsAvailable);
+var definition = new CommandDefinition(
+    "probe",
+    "does nothing",
+    CommandPermission.Admin,
+    [new CommandArgument("count", CommandArgumentKind.Integer), new CommandArgument("word", CommandArgumentKind.String, false)]
+);
+var ran = false;
+var registration = CommandExtension.Register(definition, context =>
+{
+    ran = true;
+    Check("context forwards the sender", context.Sender.Name == "Console");
+    Check("context reads an integer argument", context.GetInt("count") == 7);
+    Check("context rejects the wrong kind", Throws<InvalidOperationException>(() => context.GetInt("word")));
+    context.Reply("done");
+});
+Check("command forwards the definition", ReferenceEquals(commands.Definition, definition));
+Check("command returns the registration", registration.Name == "probe");
+commands.Invoke!.Invoke(
+    new CommandContext(
+        new FakeSender(),
+        (name, kind) => name == "count" ? 7 : "text",
+        line => Check("reply reaches the sender", line == "done")
+    )
+);
+Check("command forwards the handler", ran);
+registration.Dispose();
+Check("disposing the registration reaches the adapter", commands.Disposed);
 
 Console.WriteLine(failures == 0 ? "OK" : $"{failures} failure(s)");
 return failures == 0 ? 0 : 1;
@@ -279,4 +324,36 @@ sealed class FakeUiService : IUiService
         Submit = onSubmit;
         Close = onClose;
     }
+}
+
+sealed class FakeCommandService : ICommandService
+{
+    public CommandDefinition? Definition { get; private set; }
+
+    public Action<CommandContext>? Invoke { get; private set; }
+
+    public bool Disposed { get; private set; }
+
+    public bool IsAvailable => true;
+
+    public ICommandRegistration Register(CommandDefinition definition, Action<CommandContext> handler)
+    {
+        Definition = definition;
+        Invoke = handler;
+        return new Registration(this, definition.Name);
+    }
+
+    private sealed class Registration(FakeCommandService owner, string name) : ICommandRegistration
+    {
+        public string Name => name;
+
+        public void Dispose() => owner.Disposed = true;
+    }
+}
+
+sealed class FakeSender : ICommandSender
+{
+    public string Name => "Console";
+
+    public IPlayerView? Player => null;
 }
