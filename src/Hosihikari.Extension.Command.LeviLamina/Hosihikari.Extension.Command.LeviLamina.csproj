@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- The registrar and the runtime overload builder are [Obsolete] only where the class has
+         no destructor; the registration path itself is supported. -->
+    <NoWarn>$(NoWarn);CS1591;CS0618</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <PackageId>Hosihikari.Extension.Command.LeviLamina</PackageId>
+    <Version>26.60.12-r0</Version>
+    <Authors>Hosihikari</Authors>
+    <Description>LeviLamina adapter and carrier component for the command capability.</Description>
+    <PackageLicenseExpression>LGPL-3.0-or-later</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/HosihikariProjection/Capabilities</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>minecraft;bedrock;bds;hosihikari;extension;commands;levilamina</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Hosihikari.Extension.Command/Hosihikari.Extension.Command.csproj" />
+    <ProjectReference Include="../Hosihikari.Carrier.LeviLamina/Hosihikari.Carrier.LeviLamina.csproj" />
+    <ProjectReference
+      Include="$(LeviLaminaIdiomaticProjectPath)"
+      Condition="'$(LeviLaminaIdiomaticProjectPath)' != ''"
+    />
+    <ProjectReference
+      Include="../../../Binding.Idiomatic/src/Hosihikari.Binding.LeviLamina/Hosihikari.Binding.LeviLamina.csproj"
+      Condition="'$(LeviLaminaIdiomaticProjectPath)' == ''"
+    />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

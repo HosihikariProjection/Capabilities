@@ -17,6 +17,9 @@
          packet, so the adapter suppresses it and re-sends. -->
     <Project Path="src/Hosihikari.Extension.Event.LeviLamina/Hosihikari.Extension.Event.LeviLamina.csproj" />
     <Project Path="src/Hosihikari.Extension.Command/Hosihikari.Extension.Command.csproj" />
+    <!-- Console origins only so far: the origin exposes its entity as an Actor and the surface
+         has no actor-to-player cast, so ICommandSender.Player is null for every sender. -->
+    <Project Path="src/Hosihikari.Extension.Command.LeviLamina/Hosihikari.Extension.Command.LeviLamina.csproj" />
     <Project Path="src/Hosihikari.Carrier/Hosihikari.Carrier.csproj" />
     <Project Path="src/Hosihikari.Carrier.Endstone.Bootstrap/Hosihikari.Carrier.Endstone.Bootstrap.csproj" />
     <Project Path="src/Hosihikari.Carrier.LeviLamina.Bootstrap/Hosihikari.Carrier.LeviLamina.Bootstrap.csproj" />
