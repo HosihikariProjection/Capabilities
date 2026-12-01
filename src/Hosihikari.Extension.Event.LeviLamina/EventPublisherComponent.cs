@@ -167,7 +167,19 @@ public sealed class EventPublisherComponent : ICarrierComponent
             chat.setMessage(contract.Message);
         }
 
-        if (contract.IsCancelled)
+        var cancelled = contract.IsCancelled;
+        if (contract.Message != sent && !cancelled)
+        {
+            // A rewrite cannot ride the carrier's own broadcast: its hook re-issues the
+            // captured packet (`origin(identifier, packet)`), so the string the event
+            // exposes is never read on the way out. Suppress that packet and send the
+            // replacement instead. Only the sender is reachable — the surface projects no
+            // level or network handler, so other players do not see the rewrite.
+            cancelled = true;
+            player.AsPlayer()?.sendMessage(contract.Message);
+        }
+
+        if (cancelled)
         {
             chat.AsCancellable_ll__event__ServerPlayerEvent_()?.cancel();
         }
