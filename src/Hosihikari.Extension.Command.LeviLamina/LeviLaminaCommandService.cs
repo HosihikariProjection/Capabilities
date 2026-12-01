@@ -73,11 +73,14 @@ internal sealed unsafe class LeviLaminaCommandService : ICommandService
                 : overload.optional(argument.Name, kind);
         }
 
-        var registration = new Registration(this, definition, handler, handle);
+        var registration = new Registration(this, definition, handler);
         overload.execute(
             (nint)(delegate* unmanaged<nint, nint, nint, nint, void>)&Trampoline.Invoke,
             GCHandle.ToIntPtr(registration.Handle),
-            (nint)(delegate* unmanaged<nint, void>)&Trampoline.Release
+            // No release callback: the handle is owned by the registration and freed on dispose.
+            // A callback here would be managed code invoked at mod teardown, after the host may
+            // already have torn the runtime down.
+            0
         );
 
         _overloads[definition.Name] = overload;
@@ -104,24 +107,35 @@ internal sealed unsafe class LeviLaminaCommandService : ICommandService
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown argument kind."),
         };
 
-    private sealed class Registration(
-        LeviLaminaCommandService service,
-        CommandDefinition definition,
-        Action<CommandContext> handler,
-        InteropCommandHandle handle
-    ) : ICommandRegistration
+    private sealed class Registration : ICommandRegistration
     {
-        public GCHandle Handle { get; } = GCHandle.Alloc(definition);
+        private readonly LeviLaminaCommandService _service;
 
-        public string Name => definition.Name;
+        public Registration(
+            LeviLaminaCommandService service,
+            CommandDefinition definition,
+            Action<CommandContext> handler
+        )
+        {
+            _service = service;
+            Definition = definition;
+            Handler = handler;
+            // `this`, not the definition: the trampoline unboxes the registration to reach the
+            // handler, and anything else would just return silently.
+            Handle = GCHandle.Alloc(this);
+        }
 
-        internal CommandDefinition Definition => definition;
+        public GCHandle Handle { get; }
 
-        internal Action<CommandContext> Handler => handler;
+        public string Name => Definition.Name;
+
+        internal CommandDefinition Definition { get; }
+
+        internal Action<CommandContext> Handler { get; }
 
         public void Dispose()
         {
-            service.Forget(definition.Name);
+            _service.Forget(Definition.Name);
             if (Handle.IsAllocated)
             {
                 Handle.Free();
@@ -174,12 +188,6 @@ internal sealed unsafe class LeviLaminaCommandService : ICommandService
                 return CommandArguments.Read(storage, argument.Kind, name)
                     ?? throw new InvalidOperationException($"Argument '{name}' was not supplied.");
             }
-        }
-
-        [UnmanagedCallersOnly]
-        internal static void Release(nint userData)
-        {
-            // The handle is owned by the registration; a reload disposes it.
         }
     }
 }
