@@ -165,7 +165,20 @@ internal sealed unsafe class LeviLaminaCommandService : ICommandService
                 line => nativeOutput.success(line, [])
             );
 
-            registration.Handler(context);
+            try
+            {
+                registration.Handler(context);
+            }
+            catch (Exception exception)
+            {
+                // A managed exception cannot unwind out of the reverse P/Invoke into the
+                // loader's own catch(...) — it takes the process down — so it is caught here
+                // and written to the output instead.
+                nativeOutput.error(
+                    $"{registration.Definition.Name}: {exception.GetType().Name}: {exception.Message}",
+                    []
+                );
+            }
 
             object? Read(string name, CommandArgumentKind? kind)
             {

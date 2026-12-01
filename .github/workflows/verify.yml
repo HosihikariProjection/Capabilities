@@ -39,7 +39,7 @@ jobs:
         with:
           repository: HosihikariProjection/LeviLaminaBinding
           path: Binding.LeviLamina
-          ref: 7be1067c362b17af4783d7f8f9ae57a3f5556edc
+          ref: d78619a3dc56205da93ea4112177595d0195b63f
 
       - name: Plugin Abstractions
         uses: actions/checkout@v4
