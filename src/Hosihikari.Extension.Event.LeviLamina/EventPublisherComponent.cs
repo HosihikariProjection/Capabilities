@@ -2,7 +2,7 @@ using Hosihikari.Binding;
 using Hosihikari.Binding.Abi;
 using Hosihikari.Binding.LeviLamina;
 using Hosihikari.Carrier;
-using Hosihikari.Extension.Abstractions;
+using Hosihikari.Carrier.LeviLamina;
 using ContractChat = Hosihikari.Extension.Event.PlayerChatEvent;
 using ContractJoin = Hosihikari.Extension.Event.PlayerJoinEvent;
 using ContractLeave = Hosihikari.Extension.Event.PlayerLeaveEvent;
@@ -13,7 +13,6 @@ using InteropEvent = Hosihikari.Binding.LeviLamina.Interop.ll.@event.Event;
 using InteropEventIdView = Hosihikari.Binding.LeviLamina.Interop.ll.@event.EventIdView;
 using InteropJoin = Hosihikari.Binding.LeviLamina.Interop.ll.@event.PlayerJoinEvent;
 using InteropNativeMod = Hosihikari.Binding.LeviLamina.Interop.ll.mod.NativeMod;
-using InteropServerPlayer = Hosihikari.Binding.LeviLamina.Interop.ServerPlayer;
 
 namespace Hosihikari.Extension.Event.LeviLamina;
 
@@ -184,24 +183,4 @@ public sealed class EventPublisherComponent : ICarrierComponent
             chat.AsCancellable_ll__event__ServerPlayerEvent_()?.cancel();
         }
     }
-}
-
-/// <summary>A player as the carrier sees it, valid only during the callback.</summary>
-/// <remarks>
-/// <c>ServerPlayerEvent::self()</c> answers a borrowed <c>ServerPlayer</c>, live only for the
-/// callback. The identity members sit on its bases; <c>getNameTag()</c> on <c>Actor</c> is not
-/// exported, so the name is reached through <c>AsPlayer()</c> instead.
-/// </remarks>
-internal sealed class LeviLaminaPlayerView(InteropServerPlayer player) : IPlayerView
-{
-    // getNameTag() sits on Actor and is not exported, so the name comes from the Player-level
-    // equivalent, which is. Resolved once: the downcast is a shim call, and the event is going
-    // to be read more than once per dispatch.
-    public string Name { get; } = player.AsPlayer()?.getRealName() ?? "";
-
-    // getXuid() is a pure virtual with no exported symbol; `_getXuid` is the virtual mirror the
-    // surface emits for it (the `$` spelling, made identifier-safe).
-    public string Xuid { get; } = player.AsPlayer()?._getXuid() ?? "";
-
-    public object NativeView => player;
 }
