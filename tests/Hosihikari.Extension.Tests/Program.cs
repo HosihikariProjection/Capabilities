@@ -187,7 +187,36 @@ Check("ui forwards the submit callback", chosen is { ButtonIndex: 1 });
 Check("ui forwards the close callback", closed);
 
 // Command: the definition and the handler reach the adapter unchanged, and the context reads
-// its arguments back with the declared kinds.
+// its arguments back with the declared kinds. The definition carries flags, and the second
+// invocation is a player sender: the handler must see the player and the omitted optional must
+// throw rather than yield a quiet default.
+Check(
+    "flag bits keep their engine values",
+    (ushort)CommandFlag.NotCheat == 128 && (ushort)CommandFlag.ExecuteDisallowed == 32
+);
+Check(
+    "the alias flags are unions",
+    CommandFlag.Hidden == (CommandFlag.HiddenFromCommandBlockOrigin | CommandFlag.HiddenFromPlayerOrigin)
+        && CommandFlag.Removed == (CommandFlag.Hidden | CommandFlag.HiddenFromAutomationOrigin)
+);
+Check("the internal level keeps its engine value", (byte)CommandPermission.Internal == 5);
+Check(
+    "an unknown permission level is rejected",
+    Throws<ArgumentOutOfRangeException>(() =>
+        new CommandDefinition("probe", "d", (CommandPermission)99).Validate()
+    )
+);
+Check(
+    "an unknown flag bit is rejected",
+    Throws<ArgumentOutOfRangeException>(() =>
+        new CommandDefinition("probe", "d", Flags: (CommandFlag)1024).Validate()
+    )
+);
+Check(
+    "an empty name is rejected",
+    Throws<ArgumentException>(() => new CommandDefinition(" ", "d").Validate())
+);
+
 var commands = new FakeCommandService();
 CommandExtension.Use(commands);
 Check("command is available after Use", CommandExtension.IsAvailable);
@@ -195,29 +224,81 @@ var definition = new CommandDefinition(
     "probe",
     "does nothing",
     CommandPermission.Admin,
-    [new CommandArgument("count", CommandArgumentKind.Integer), new CommandArgument("word", CommandArgumentKind.String, false)]
+    [
+        new CommandArgument("count", CommandArgumentKind.Integer),
+        new CommandArgument("ratio", CommandArgumentKind.Float),
+        new CommandArgument("force", CommandArgumentKind.Boolean),
+        new CommandArgument("word", CommandArgumentKind.String, false),
+    ],
+    CommandFlag.NotCheat | CommandFlag.ExecuteDisallowed
 );
-var ran = false;
+Check("a valid definition validates", !Throws<Exception>(() => definition.Validate()));
+var ran = 0;
+IPlayerView? seenPlayer = null;
 var registration = CommandExtension.Register(definition, context =>
 {
-    ran = true;
-    Check("context forwards the sender", context.Sender.Name == "Console");
+    ran++;
+    seenPlayer = context.Sender.Player;
     Check("context reads an integer argument", context.GetInt("count") == 7);
+    Check("context reads a float argument", context.GetFloat("ratio") == 1.5f);
+    Check("context reads a boolean argument", context.GetBool("force"));
     Check("context rejects the wrong kind", Throws<InvalidOperationException>(() => context.GetInt("word")));
+    if (context.Sender.Player is null)
+    {
+        Check("context forwards the console sender", context.Sender.Name == "Console");
+        Check("context reads a string argument", context.GetString("word") == "text");
+    }
+    else
+    {
+        Check("context forwards the player sender", context.Sender.Player.Name == "Steve");
+        Check(
+            "an omitted optional throws",
+            Throws<InvalidOperationException>(() => context.GetString("word"))
+        );
+    }
     context.Reply("done");
 });
 Check("command forwards the definition", ReferenceEquals(commands.Definition, definition));
+Check(
+    "command forwards the definition flags",
+    commands.Definition!.Flags == (CommandFlag.NotCheat | CommandFlag.ExecuteDisallowed)
+);
 Check("command returns the registration", registration.Name == "probe");
 commands.Invoke!.Invoke(
     new CommandContext(
         new FakeSender(),
-        (name, kind) => name == "count" ? 7 : "text",
+        (name, kind) =>
+            name switch
+            {
+                "count" => 7,
+                "ratio" => 1.5f,
+                "force" => true,
+                "word" => "text",
+                _ => null,
+            },
         line => Check("reply reaches the sender", line == "done")
     )
 );
-Check("command forwards the handler", ran);
+Check("the console sender carries no player", seenPlayer is null);
+commands.Invoke!.Invoke(
+    new CommandContext(
+        new FakeSender(new FakePlayer()),
+        (name, kind) =>
+            name switch
+            {
+                "count" => 7,
+                "ratio" => 1.5f,
+                "force" => true,
+                _ => null,
+            },
+        line => Check("the player reply reaches the sender", line == "done")
+    )
+);
+Check("the player sender carries the player", seenPlayer is { Name: "Steve" });
+Check("command forwards the handler twice", ran == 2);
 registration.Dispose();
 Check("disposing the registration reaches the adapter", commands.Disposed);
+Check("disposing twice is harmless", !Throws<Exception>(() => registration.Dispose()));
 
 Console.WriteLine(failures == 0 ? "OK" : $"{failures} failure(s)");
 return failures == 0 ? 0 : 1;
@@ -351,9 +432,9 @@ sealed class FakeCommandService : ICommandService
     }
 }
 
-sealed class FakeSender : ICommandSender
+sealed class FakeSender(IPlayerView? player = null) : ICommandSender
 {
-    public string Name => "Console";
+    public string Name => player?.Name ?? "Console";
 
-    public IPlayerView? Player => null;
+    public IPlayerView? Player => player;
 }

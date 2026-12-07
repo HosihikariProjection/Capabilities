@@ -2,8 +2,8 @@ namespace Hosihikari.Extension.Command;
 
 /// <summary>The permission a player needs to run a command.</summary>
 /// <remarks>
-/// Mirrors the carrier levels rather than the game's enum, so a contract assembly names no
-/// carrier type. The order is the carrier's own, lowest first.
+/// Mirrors the engine's levels rather than naming a carrier type, so a contract assembly names no
+/// carrier type. The order is the engine's own, lowest first.
 /// </remarks>
 public enum CommandPermission
 {
@@ -19,6 +19,9 @@ public enum CommandPermission
     /// <summary>The host of a dedicated server.</summary>
     Host = 3,
 
-    /// <summary>The owner, the highest level.</summary>
+    /// <summary>The owner, the highest level a player can hold.</summary>
     Owner = 4,
+
+    /// <summary>Engine-internal level, above every player level; not typeable by a player.</summary>
+    Internal = 5,
 }

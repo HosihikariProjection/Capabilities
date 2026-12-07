@@ -23,7 +23,12 @@ namespace Hosihikari.Extension.Command.LeviLamina;
 /// Registration is a chain: the registrar hands out a handle per name, an overload is built on it
 /// with one call per declared argument, and the overload takes the handler. A name is taken for
 /// the life of the process — the registrar has no remove, and <c>clear()</c> is a stub — so
-/// disposing a registration only drops the managed handler.
+/// disposing a registration only drops the managed handler: the native command stays and answers
+/// <c>&lt;name&gt;: unregistered</c>. The GCHandle is therefore never freed; one registration leaks
+/// per registration by design. Re-registering the same name and argument shape replaces the
+/// overload's factory (the native registrar matches on the parameter list), so a fresh handler
+/// takes over; a different shape appends an overload whose trampoline finds the dead registration
+/// and answers the tombstone.
 /// </remarks>
 internal sealed unsafe class LeviLaminaCommandService : ICommandService
 {
@@ -42,10 +47,7 @@ internal sealed unsafe class LeviLaminaCommandService : ICommandService
     {
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(handler);
-        if (string.IsNullOrWhiteSpace(definition.Name))
-        {
-            throw new ArgumentException("A command needs a name.", nameof(definition));
-        }
+        definition.Validate();
 
         var registrar =
             InteropCommandRegistrar.getServerInstance()
@@ -53,7 +55,7 @@ internal sealed unsafe class LeviLaminaCommandService : ICommandService
 
         // The flag is a real object and is dereferenced natively, so it has to outlive the call.
         using var flag = InteropCommandFlag.Create()!;
-        flag.value = 0;
+        flag.value = (ushort)definition.Flags;
 
         var handle =
             registrar.getOrCreateCommand(
@@ -77,9 +79,9 @@ internal sealed unsafe class LeviLaminaCommandService : ICommandService
         overload.execute(
             (nint)(delegate* unmanaged<nint, nint, nint, nint, void>)&Trampoline.Invoke,
             GCHandle.ToIntPtr(registration.Handle),
-            // No release callback: the handle is owned by the registration and freed on dispose.
-            // A callback here would be managed code invoked at mod teardown, after the host may
-            // already have torn the runtime down.
+            // No release callback: the handle is intentionally never freed (see the class
+            // remarks). A callback here would be managed code invoked at mod teardown, after the
+            // host may already have torn the runtime down.
             0
         );
 
@@ -127,6 +129,9 @@ internal sealed unsafe class LeviLaminaCommandService : ICommandService
 
         public GCHandle Handle { get; }
 
+        /// <summary>Set once disposed; the trampoline answers the tombstone instead of dispatching.</summary>
+        internal volatile bool Dead;
+
         public string Name => Definition.Name;
 
         internal CommandDefinition Definition { get; }
@@ -135,11 +140,10 @@ internal sealed unsafe class LeviLaminaCommandService : ICommandService
 
         public void Dispose()
         {
+            // Never frees the handle: the native command outlives it (see the class remarks), so a
+            // later dispatch must still be able to resolve this instance and answer the tombstone.
+            Dead = true;
             _service.Forget(Definition.Name);
-            if (Handle.IsAllocated)
-            {
-                Handle.Free();
-            }
         }
     }
 
@@ -156,6 +160,15 @@ internal sealed unsafe class LeviLaminaCommandService : ICommandService
             var nativeOrigin = InteropCommandOrigin.Borrow(origin);
             var nativeOutput = InteropCommandOutput.Borrow(output);
             var nativeCommand = InteropRuntimeCommand.Borrow(command);
+
+            if (registration.Dead)
+            {
+                // The command cannot be removed natively, so a disposed registration answers
+                // rather than dereferencing the freed handler.
+                nativeOutput.error($"{registration.Definition.Name}: unregistered", []);
+                return;
+            }
+
             var sender = new LeviLaminaCommandSender(nativeOrigin);
             var declared = registration.Definition.Arguments;
 
