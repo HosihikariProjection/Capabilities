@@ -17,8 +17,10 @@
          packet, so the adapter suppresses it and re-sends. -->
     <Project Path="src/Hosihikari.Extension.Event.LeviLamina/Hosihikari.Extension.Event.LeviLamina.csproj" />
     <Project Path="src/Hosihikari.Extension.Command/Hosihikari.Extension.Command.csproj" />
-    <!-- Console origins only so far: the origin exposes its entity as an Actor and the surface
-         has no actor-to-player cast, so ICommandSender.Player is null for every sender. -->
+    <!-- Console, real-player and non-player actor origins are all verified end to end. Player
+         identity goes through Actor.TryAsPlayer (the BDS entity classes carry no RTTI, so a
+         dynamic_cast yields null). A disposed registration answers `<name>: unregistered`; the
+         definition's flags are passed through and validated against the engine's mask. -->
     <Project Path="src/Hosihikari.Extension.Command.LeviLamina/Hosihikari.Extension.Command.LeviLamina.csproj" />
     <Project Path="src/Hosihikari.Carrier/Hosihikari.Carrier.csproj" />
     <Project Path="src/Hosihikari.Carrier.Endstone.Bootstrap/Hosihikari.Carrier.Endstone.Bootstrap.csproj" />

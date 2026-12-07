@@ -3,7 +3,8 @@ namespace Hosihikari.Extension.Command;
 /// <summary>Registers commands with the current carrier.</summary>
 /// <remarks>
 /// A carrier registers a command once and cannot take it back, so a name is taken for the life of
-/// the process; registering a name twice returns the existing one from the carrier's side.
+/// the process; registering a name twice returns the existing one from the carrier's side and keeps
+/// the permission and flags of the first registration.
 /// </remarks>
 public interface ICommandService
 {
