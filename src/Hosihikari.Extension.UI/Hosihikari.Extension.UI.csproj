@@ -9,7 +9,7 @@
 
   <PropertyGroup>
     <PackageId>Hosihikari.Extension.UI</PackageId>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Authors>Hosihikari</Authors>
     <Description>Carrier-neutral UI (forms) capability for plugin authors.</Description>
     <PackageLicenseExpression>LGPL-3.0-or-later</PackageLicenseExpression>

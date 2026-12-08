@@ -75,12 +75,26 @@ public static class UiExtension
     }
 
     /// <summary>Shows an action form to a player.</summary>
-    public static void ShowActionForm(
+    public static IFormHandle ShowActionForm(
         IPlayerView player,
         ActionFormDefinition form,
         Action<ActionFormResponse>? onSubmit = null,
         Action? onClose = null
     ) => Service.ShowActionForm(player, form, onSubmit, onClose);
+
+    /// <summary>Shows a two-button message form to a player.</summary>
+    public static IFormHandle ShowMessageForm(
+        IPlayerView player,
+        MessageFormDefinition form,
+        Action<MessageFormResponse>? onSubmit = null
+    ) => Service.ShowMessageForm(player, form, onSubmit);
+
+    /// <summary>Shows a two-button modal form to a player.</summary>
+    public static IFormHandle ShowModalForm(
+        IPlayerView player,
+        ModalFormDefinition form,
+        Action<ModalFormResponse>? onSubmit = null
+    ) => Service.ShowModalForm(player, form, onSubmit);
 
     /// <summary>Registers the adapter for the running carrier.</summary>
     /// <remarks>Called by an adapter's module initializer; plugins never call it.</remarks>

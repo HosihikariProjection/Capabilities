@@ -18,7 +18,7 @@ jobs:
         with:
           repository: HosihikariProjection/BindingIdiomatic
           path: Binding.Idiomatic
-          ref: 0b8970e17ea02a74f59ca2f741c273132dbda7da
+          ref: 9c41a1b8ebdf24e11b9f9b310211c52891873ba2
 
       - name: ABI contract
         uses: actions/checkout@v4
@@ -32,7 +32,7 @@ jobs:
         with:
           repository: HosihikariProjection/EndstoneBinding
           path: Binding.Endstone
-          ref: 2db761fe7266f71b2fb70aa5c4ce8cb0b20d7b60
+          ref: 5a6326349725352fa8ee204094a15d7a41dcf0b1
 
       - name: LeviLamina Interop
         uses: actions/checkout@v4
