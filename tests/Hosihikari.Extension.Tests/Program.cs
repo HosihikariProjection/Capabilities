@@ -166,25 +166,96 @@ Check("hook returns the installed hook", hook.IsInstalled && hook.Target == 0x10
 hook.Dispose();
 Check("disposing uninstalls", !hook.IsInstalled);
 
-// UI: the form definition and both callbacks reach the adapter unchanged.
+// UI: the form definition and both callbacks reach the adapter unchanged, and the handle comes
+// back. Buttons are elements; the mixed ctor keeps every element in order.
 var ui = new FakeUiService();
 UiExtension.Use(ui);
 Check("ui is available after Use", UiExtension.IsAvailable);
+ActionFormElementDefinition promoted = new ActionButtonDefinition("B");
+Check("a button is an element", promoted is ActionButtonDefinition { Text: "B" });
+var mixed = new ActionFormDefinition(
+    "Mixed",
+    "Body",
+    (IReadOnlyList<ActionFormElementDefinition>)
+        [
+            new ActionFormHeaderDefinition("Head"),
+            new ActionFormLabelDefinition("Label"),
+            new ActionFormDividerDefinition(),
+            new ActionButtonDefinition("One"),
+        ]
+);
+Check(
+    "the element ctor keeps order and kinds",
+    mixed.Elements is
+        [ActionFormHeaderDefinition, ActionFormLabelDefinition, ActionFormDividerDefinition, ActionButtonDefinition]
+        && mixed.Elements[0] is ActionFormHeaderDefinition { Text: "Head" }
+);
 var form = new ActionFormDefinition(
     "Pick",
     "Choose one",
     [new ActionButtonDefinition("One"), new ActionButtonDefinition("Two", "textures/items/apple")]
 );
+Check("the buttons ctor fills the element list", form.Elements.Count == 2);
 ActionFormResponse? chosen = null;
 var closed = false;
 var player = new FakePlayer();
-UiExtension.ShowActionForm(player, form, response => chosen = response, () => closed = true);
+var handle = UiExtension.ShowActionForm(player, form, response => chosen = response, () => closed = true);
 Check("ui forwards the player", ReferenceEquals(ui.Player, player));
 Check("ui forwards the form", ReferenceEquals(ui.Form, form));
+Check("ui returns the handle", ReferenceEquals(handle, ui.Handle));
+Check("a fresh handle is live and updatable", handle.IsLive && handle.SupportsUpdate);
+
+// The update call reaches the handle with both new values, and its answer is the handle's.
+Check("update is forwarded", handle.TryUpdate("fresh", "New title"));
+Check("update forwards the content", ui.UpdatedContent == "fresh");
+Check("update forwards the title", ui.UpdatedTitle == "New title");
+ui.UpdatesAccepted = false;
+Check("a refused update answers false", !handle.TryUpdate());
+
 ui.Submit!.Invoke(new ActionFormResponse(1));
 ui.Close!.Invoke();
 Check("ui forwards the submit callback", chosen is { ButtonIndex: 1 });
 Check("ui forwards the close callback", closed);
+
+// Message and modal forms: definitions, callbacks and close handlers travel the same way.
+MessageFormResponse? messageChosen = null;
+var messageClosed = false;
+var message = new MessageFormDefinition("Ask", "Body", "Yes", "No", () => messageClosed = true);
+var messageHandle = UiExtension.ShowMessageForm(
+    player,
+    message,
+    response => messageChosen = response
+);
+Check("ui forwards the message form", ReferenceEquals(ui.MessageForm, message));
+ui.MessageSubmit!.Invoke(new MessageFormResponse(MessageFormButton.Button2));
+Check("ui forwards the message callback", messageChosen is { Button: MessageFormButton.Button2 });
+Check(
+    "the message enum matches the wire ordinals",
+    (int)MessageFormButton.Button1 == 0 && (int)MessageFormButton.Button2 == 1
+);
+
+ModalFormResponse? modalChosen = null;
+var modalClosed = false;
+var modal = new ModalFormDefinition("Sure", "Body", "Confirm", "Decline", () => modalClosed = true);
+var modalHandle = UiExtension.ShowModalForm(player, modal, response => modalChosen = response);
+Check("ui forwards the modal form", ReferenceEquals(ui.ModalForm, modal));
+ui.ModalSubmit!.Invoke(new ModalFormResponse(ModalFormSelectedButton.Upper));
+Check("ui forwards the modal callback", modalChosen is { Button: ModalFormSelectedButton.Upper });
+Check(
+    "the modal enum keeps Lower first",
+    (int)ModalFormSelectedButton.Lower == 0 && (int)ModalFormSelectedButton.Upper == 1
+);
+
+// The adapters invoke the close handler carried on the definition, not a second parameter.
+message.OnClose!.Invoke();
+modal.OnClose!.Invoke();
+Check("the message close handler travels", messageClosed);
+Check("the modal close handler travels", modalClosed);
+
+// Disposing a handle reaches the adapter's handle and kills it; the modal handle was untouched.
+messageHandle.Dispose();
+Check("dispose reaches the handle", ui.Handles[^2].Disposed && !ui.Handles[^2].IsLive);
+Check("another handle stays live", modalHandle.IsLive && !ui.Handles[^1].Disposed);
 
 // Command: the definition and the handler reach the adapter unchanged, and the context reads
 // its arguments back with the declared kinds. The definition carries flags, and the second
@@ -387,13 +458,31 @@ sealed class FakeUiService : IUiService
 
     public ActionFormDefinition? Form { get; private set; }
 
+    public MessageFormDefinition? MessageForm { get; private set; }
+
+    public ModalFormDefinition? ModalForm { get; private set; }
+
     public Action<ActionFormResponse>? Submit { get; private set; }
+
+    public Action<MessageFormResponse>? MessageSubmit { get; private set; }
+
+    public Action<ModalFormResponse>? ModalSubmit { get; private set; }
 
     public Action? Close { get; private set; }
 
+    public List<FakeFormHandle> Handles { get; } = [];
+
+    public FakeFormHandle Handle => Handles[^1];
+
+    public bool UpdatesAccepted { get; set; } = true;
+
+    public string? UpdatedContent { get; private set; }
+
+    public string? UpdatedTitle { get; private set; }
+
     public bool IsAvailable => true;
 
-    public void ShowActionForm(
+    public IFormHandle ShowActionForm(
         IPlayerView player,
         ActionFormDefinition form,
         Action<ActionFormResponse>? onSubmit = null,
@@ -404,6 +493,61 @@ sealed class FakeUiService : IUiService
         Form = form;
         Submit = onSubmit;
         Close = onClose;
+        Handles.Add(new FakeFormHandle(this));
+        return Handle;
+    }
+
+    public IFormHandle ShowMessageForm(
+        IPlayerView player,
+        MessageFormDefinition form,
+        Action<MessageFormResponse>? onSubmit = null
+    )
+    {
+        Player = player;
+        MessageForm = form;
+        MessageSubmit = onSubmit;
+        Handles.Add(new FakeFormHandle(this));
+        return Handle;
+    }
+
+    public IFormHandle ShowModalForm(
+        IPlayerView player,
+        ModalFormDefinition form,
+        Action<ModalFormResponse>? onSubmit = null
+    )
+    {
+        Player = player;
+        ModalForm = form;
+        ModalSubmit = onSubmit;
+        Handles.Add(new FakeFormHandle(this));
+        return Handle;
+    }
+
+    public sealed class FakeFormHandle(FakeUiService owner) : IFormHandle
+    {
+        public bool IsLive { get; private set; } = true;
+
+        public bool SupportsUpdate => true;
+
+        public bool Disposed { get; private set; }
+
+        public bool TryUpdate(string? content = null, string? title = null)
+        {
+            if (!IsLive || !owner.UpdatesAccepted)
+            {
+                return false;
+            }
+
+            owner.UpdatedContent = content;
+            owner.UpdatedTitle = title;
+            return true;
+        }
+
+        public void Dispose()
+        {
+            Disposed = true;
+            IsLive = false;
+        }
     }
 }
 
