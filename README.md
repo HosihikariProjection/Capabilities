@@ -17,6 +17,7 @@ above them (Design ADR-0028).
 | `Hosihikari.Extension.Hook.LeviLamina`  | LeviLamina hook adapter                                  | follows the LeviLamina Idiomatic version |
 | `Hosihikari.Extension.UI`               | UI capability (forms)                                    | 0.1.0                                    |
 | `Hosihikari.Extension.UI.Endstone`      | Endstone form adapter                                    | follows the Endstone Idiomatic version   |
+| `Hosihikari.Extension.UI.LeviLamina`    | LeviLamina form adapter and component                    | 26.60.12-r0                              |
 | `Hosihikari.Carrier.LeviLamina`         | LeviLamina carrier component (server-thread context)     | 26.60.8-r0                               |
 | `Hosihikari.Carrier.Endstone`           | Endstone carrier components and the host-handle contract | 0.11.16-r0                               |
 | `Hosihikari.Extension.Async`            | Async capability (server-thread scheduling)              | 0.1.0                                    |
@@ -38,8 +39,8 @@ written; it attaches once the carrier package injects the host handle (the v2 de
 carrier shape, which has no date yet). The hook capability is the native analogue of Paper's
 asm-utils: the mechanism is portable, the targets are carrier- and version-specific. The
 LeviLamina adapter is available; Endstone and self-hosted wait for a detour engine. UI starts
-with action forms on Endstone; message and modal forms need factories, and the other carriers
-would build form JSON over the packet surface. See
+with action forms on Endstone and LeviLamina; message and modal forms need factories, and the
+self-hosted carrier would build form JSON over the packet surface. See
 [docs/capability-matrix.md](docs/capability-matrix.md).
 
 `tests/Hosihikari.Extension.Tests` exercises the plugin-facing surface without an adapter,
