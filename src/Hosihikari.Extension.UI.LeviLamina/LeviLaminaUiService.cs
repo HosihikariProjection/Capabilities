@@ -33,7 +33,8 @@ public sealed class LeviLaminaUiService : IUiService
         var native = ResolvePlayer(player);
 
         var scope = BindingScope.For(typeof(LeviLaminaUiService).Assembly);
-        using var nativeForm = new ActionForm(scope, form.Title, form.Content);
+        // The session owns the native form from Show on; disposing the caller's copy here would kill updates.
+        var nativeForm = new ActionForm(scope, form.Title, form.Content);
         foreach (var element in form.Elements)
         {
             switch (element)
@@ -78,7 +79,7 @@ public sealed class LeviLaminaUiService : IUiService
         var native = ResolvePlayer(player);
 
         var scope = BindingScope.For(typeof(LeviLaminaUiService).Assembly);
-        using var nativeForm = new MessageForm(
+        var nativeForm = new MessageForm(
             scope,
             form.Title,
             form.Content,
@@ -107,7 +108,7 @@ public sealed class LeviLaminaUiService : IUiService
         var native = ResolvePlayer(player);
 
         var scope = BindingScope.For(typeof(LeviLaminaUiService).Assembly);
-        using var nativeForm = new ModalForm(
+        var nativeForm = new ModalForm(
             scope,
             form.Title,
             form.Content,
