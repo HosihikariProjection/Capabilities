@@ -26,6 +26,7 @@ above them (Design ADR-0028).
 | `Hosihikari.Extension.Command`          | Command capability (registration and dispatch)           | 0.1.0                                    |
 | `Hosihikari.Extension.Command.LeviLamina` | LeviLamina command adapter and component               | 26.60.12-r0                              |
 | `Hosihikari.Extension.Command.Bedrock`  | Self-hosted Bedrock command adapter and component        | 1.21.3-r0                                |
+| `Hosihikari.Extension.Command.Endstone` | Endstone command adapter and component                   | follows the Endstone Idiomatic version   |
 
 `Abstractions` and `Event` are shared-layer assemblies: the framework bus dispatches by
 `typeof(TEvent)`, so every plugin must see the same event type. The carrier declares them and
