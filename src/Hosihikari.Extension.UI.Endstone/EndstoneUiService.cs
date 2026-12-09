@@ -32,7 +32,8 @@ public sealed class EndstoneUiService : IUiService
         var native = ResolvePlayer(player);
 
         var scope = BindingScope.For(typeof(EndstoneUiService).Assembly);
-        using var nativeForm = new OwnedActionForm(scope, form.Title, form.Content);
+        // Show disposes the caller's copy itself once the carrier has its own.
+        var nativeForm = new OwnedActionForm(scope, form.Title, form.Content);
         var elementToButton = new List<int>(form.Elements.Count);
         var nextButton = 0;
         foreach (var element in form.Elements)
@@ -91,7 +92,7 @@ public sealed class EndstoneUiService : IUiService
         var native = ResolvePlayer(player);
 
         var scope = BindingScope.For(typeof(EndstoneUiService).Assembly);
-        using var nativeForm = new OwnedMessageForm(
+        var nativeForm = new OwnedMessageForm(
             scope,
             form.Title,
             form.Content,
@@ -122,7 +123,7 @@ public sealed class EndstoneUiService : IUiService
         var native = ResolvePlayer(player);
 
         var scope = BindingScope.For(typeof(EndstoneUiService).Assembly);
-        using var nativeForm = new OwnedMessageForm(
+        var nativeForm = new OwnedMessageForm(
             scope,
             form.Title,
             form.Content,
