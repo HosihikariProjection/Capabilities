@@ -20,6 +20,9 @@
 | `Hosihikari.Extension.Async`            | Async 能力（服务端线程调度）            | 0.1.0                          |
 | `Hosihikari.Extension.Async.LeviLamina` | LeviLamina Async 适配器                 | 26.60.8-r0                     |
 | `Hosihikari.Extension.Async.Endstone`   | Endstone Async 适配器与载体组件         | 跟随 Endstone Idiomatic 版本   |
+| `Hosihikari.Extension.Command`          | 命令能力（注册与派发）                  | 0.1.0                          |
+| `Hosihikari.Extension.Command.LeviLamina` | LeviLamina 命令适配器与组件           | 26.60.12-r0                    |
+| `Hosihikari.Extension.Command.Bedrock`  | 自持态 Bedrock 命令适配器与组件         | 1.21.3-r0                      |
 
 `Abstractions` 与 `Event` 是共享层程序集：框架总线按 `typeof(TEvent)` 精确匹配，所有插件必须看到同一份事件类型。载体声明它们，发布器作为进程级**载体组件**运行（框架 ADR-0061）；插件只通过 `IPluginContext.Events` 订阅。
 

@@ -1,6 +1,9 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Hosihikari.Extension.Abstractions;
 using Hosihikari.Extension.Async;
 using Hosihikari.Extension.Command;
+using Hosihikari.Extension.Command.Bedrock;
 using Hosihikari.Extension.Event;
 using Hosihikari.Extension.Hook;
 using Hosihikari.Extension.UI;
@@ -371,6 +374,130 @@ registration.Dispose();
 Check("disposing the registration reaches the adapter", commands.Disposed);
 Check("disposing twice is harmless", !Throws<Exception>(() => registration.Dispose()));
 
+// Bedrock adapter: queue/flush, sender mapping, multi-line reply, tombstone.
+const nint registry = 0x1000;
+static unsafe void Fire(FakeDirector director, int index, nint origin = 0x3000)
+{
+    var call = director.Registered[index];
+    ((delegate* unmanaged[Cdecl]<nint, nint, nint, nint, nint, nuint, void>)call.Invoke)(
+        call.UserData,
+        origin,
+        0x4000,
+        0,
+        0,
+        0
+    );
+}
+
+// A foreign name never reaches the native register and has no call of its own; the invoke
+// pointer is the same for every registration and only the user data differs.
+static unsafe void FireHandle(FakeDirector director, nint userData)
+{
+    ((delegate* unmanaged[Cdecl]<nint, nint, nint, nint, nint, nuint, void>)
+        director.Registered[0].Invoke)(userData, 0x3000, 0x4000, 0, 0, 0);
+}
+
+var bedrockDirector = new FakeDirector();
+var bedrockLogs = new List<string>();
+var bedrock = new BedrockCommandService(
+    bedrockDirector,
+    handle => handle == 0x2000 ? new FakePlayer() : null,
+    bedrockLogs.Add
+);
+Check("the bedrock adapter is available", bedrock.IsAvailable);
+bedrock.Attach();
+Check("the bedrock adapter installs the capture hook", bedrockDirector.CaptureCallback != 0);
+
+var first = bedrock.Register(new CommandDefinition("first", "d"), _ => { });
+var second = bedrock.Register(
+    new CommandDefinition("second", "d", CommandPermission.Admin, [new CommandArgument("name", CommandArgumentKind.String, false)]),
+    _ => { }
+);
+Check("registrations queue before the registry lands", bedrockDirector.Registered.Count == 0);
+bedrockDirector.FireCapture(registry);
+Check("the capture flushes the queue in order", bedrockDirector.Registered.Count == 2);
+Check("the flush keeps the registration order", bedrockDirector.Registered[0].Name == "first");
+Check("the flush forwards name, permission and optional count", bedrockDirector.Registered[1] is { Name: "second", Permission: 2, Optional: 1 });
+
+var consoleSender = "";
+IPlayerView? consolePlayer = new FakePlayer();
+var handled = 0;
+var consoleRegistration = bedrock.Register(
+    new CommandDefinition("probe", "d"),
+    context =>
+    {
+        handled++;
+        consoleSender = context.Sender.Name;
+        consolePlayer = context.Sender.Player;
+        context.Reply("line one");
+        context.Reply("line two");
+    }
+);
+var consoleCall = bedrockDirector.Registered.Count - 1;
+Fire(bedrockDirector, consoleCall);
+Check("the console maps to the name Server", consoleSender == "Server");
+Check("the console has no player", consolePlayer is null);
+Check("one reply call is one line", bedrockDirector.Successes.SequenceEqual(["line one", "line two"]));
+Check("a clean run writes no error", bedrockDirector.Errors.Count == 0);
+Check("the clean run called the handler once", handled == 1);
+
+bedrockDirector.SenderPlayerValue = 0x2000;
+IPlayerView? playerSender = null;
+bedrock.Register(new CommandDefinition("who", "d"), context => playerSender = context.Sender.Player);
+Fire(bedrockDirector, bedrockDirector.Registered.Count - 1);
+Check("a player origin resolves a player", playerSender is { Name: "Steve" });
+
+consoleRegistration.Dispose();
+var errorsBefore = bedrockDirector.Errors.Count;
+Fire(bedrockDirector, consoleCall);
+Check("a disposed registration answers the tombstone", bedrockDirector.Errors[^1] == "probe: unregistered");
+Check("a disposed registration writes exactly one line", bedrockDirector.Errors.Count == errorsBefore + 1);
+Check("a disposed registration does not run", handled == 1);
+
+bedrockDirector.ProbeResult = 2;
+var foreign = bedrock.Register(new CommandDefinition("vanilla", "d"), _ => handled++);
+FireHandle(bedrockDirector, ((BedrockCommandService.Registration)foreign).Handle);
+Check("a foreign name tombstones", bedrockDirector.Errors[^1] == "vanilla: unregistered");
+Check("a foreign name is logged", bedrockLogs.Any(line => line.Contains("belongs to another")));
+
+Check(
+    "a required argument after an optional is rejected",
+    Throws<ArgumentException>(() =>
+        bedrock.Register(
+            new CommandDefinition(
+                "shape",
+                "d",
+                CommandPermission.Any,
+                [
+                    new CommandArgument("tail", CommandArgumentKind.String, false),
+                    new CommandArgument("head", CommandArgumentKind.String),
+                ]
+            ),
+            _ => { }
+        )
+    )
+);
+Check(
+    "a duplicate argument name is rejected",
+    Throws<ArgumentException>(() =>
+        bedrock.Register(
+            new CommandDefinition(
+                "dupe",
+                "d",
+                CommandPermission.Any,
+                [
+                    new CommandArgument("same", CommandArgumentKind.String),
+                    new CommandArgument("same", CommandArgumentKind.Integer),
+                ]
+            ),
+            _ => { }
+        )
+    )
+);
+_ = first;
+_ = second;
+_ = foreign;
+
 Console.WriteLine(failures == 0 ? "OK" : $"{failures} failure(s)");
 return failures == 0 ? 0 : 1;
 
@@ -581,4 +708,69 @@ sealed class FakeSender(IPlayerView? player = null) : ICommandSender
     public string Name => player?.Name ?? "Console";
 
     public IPlayerView? Player => player;
+}
+
+sealed class FakeDirector : IDirector
+{
+    public sealed record Call(
+        nint Invoke,
+        nint UserData,
+        string Name,
+        int Permission,
+        ushort Flags,
+        IReadOnlyList<CommandArgument> Arguments,
+        int Optional
+    );
+
+    public nint CaptureCallback { get; private set; }
+
+    public nint CaptureUserData { get; private set; }
+
+    public List<Call> Registered { get; } = [];
+
+    public List<string> Successes { get; } = [];
+
+    public List<string> Errors { get; } = [];
+
+    public int ProbeResult { get; set; }
+
+    public nint SenderPlayerValue { get; set; }
+
+    public int Capture(nint callback, nint userData)
+    {
+        CaptureCallback = callback;
+        CaptureUserData = userData;
+        return 0;
+    }
+
+    public int Probe(nint registry, string name) => ProbeResult;
+
+    public int Register(
+        nint registry,
+        string name,
+        string description,
+        int permission,
+        ushort flags,
+        IReadOnlyList<CommandArgument> arguments,
+        int optionalCount,
+        nint invoke,
+        nint userData
+    )
+    {
+        Registered.Add(new Call(invoke, userData, name, permission, flags, arguments, optionalCount));
+        return 0;
+    }
+
+    public string SenderName(nint origin) => "Server";
+
+    public nint SenderPlayer(nint origin) => SenderPlayerValue;
+
+    public void Success(nint output, string line) => Successes.Add(line);
+
+    public void Error(nint output, string line) => Errors.Add(line);
+
+    public string? LastError() => null;
+
+    public unsafe void FireCapture(nint registry) =>
+        ((delegate* unmanaged[Cdecl]<nint, nint, void>)CaptureCallback)(registry, CaptureUserData);
 }
