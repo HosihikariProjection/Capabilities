@@ -513,9 +513,7 @@ Check(
     "endstone renders usages",
     EndstoneCommandService
         .BuildUsages("mixed", endstoneMixed)
-        .SequenceEqual(
-            ["/mixed <count: int>", "/mixed <ratio: float>", "/mixed <force: int>", "/mixed [word: string]"]
-        )
+        .SequenceEqual(["/mixed <count: int> <ratio: float> <force: int> [word: string]"])
 );
 Check(
     "endstone renders no usage without arguments",

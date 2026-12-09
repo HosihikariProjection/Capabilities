@@ -3,17 +3,16 @@ using Hosihikari.Binding.Endstone;
 using Hosihikari.Carrier;
 using Hosihikari.Carrier.Endstone;
 using Hosihikari.Extension.Abstractions;
-using InteropCommandMap = Hosihikari.Binding.Endstone.Interop.endstone.CommandMap;
-using InteropNativeMethods = Hosihikari.Binding.Endstone.Interop.NativeMethods;
 using InteropPlugin = Hosihikari.Binding.Endstone.Interop.endstone.Plugin;
 
 namespace Hosihikari.Extension.Command.Endstone;
 
 /// <summary>Installs the command capability on the Endstone carrier.</summary>
 /// <remarks>
-/// The engine's map accepts registrations before the host plugin is enabled — it defers them
-/// until the map is attached — so there is no enable gate here. Starting without a host handle
-/// is not an error: the component stays silent and
+/// The server singleton is not available while this runs: the component starts during plugin
+/// load, which Endstone performs from the server constructor. The service therefore resolves the
+/// command map at first use (plugin enable hooks run after the constructor and can register
+/// commands). Starting without a host handle is not an error: the component stays silent and
 /// <see cref="CommandExtension.IsAvailable"/> keeps answering false.
 /// </remarks>
 public sealed class CommandServiceComponent : ICarrierComponent
@@ -39,10 +38,9 @@ public sealed class CommandServiceComponent : ICarrierComponent
         }
 
         var scope = BindingScope.For(typeof(CommandServiceComponent).Assembly);
-        var map = CommandMap.From(InteropCommandMap.Borrow(InteropNativeMethods.GetCommandMap()));
         var plugin = Plugin.From(InteropPlugin.Borrow(host.Plugin), scope);
         _scope = scope;
-        _service = new EndstoneCommandService(map, plugin, scope);
+        _service = new EndstoneCommandService(plugin, scope);
         CommandExtension.Use(_service);
         return ValueTask.CompletedTask;
     }

@@ -1,6 +1,8 @@
 using System.Globalization;
 using Hosihikari.Binding;
 using Hosihikari.Binding.Endstone;
+using InteropCommandMap = Hosihikari.Binding.Endstone.Interop.endstone.CommandMap;
+using InteropNativeMethods = Hosihikari.Binding.Endstone.Interop.NativeMethods;
 using IdiomaticCommand = Hosihikari.Binding.Endstone.Command;
 using IdiomaticCommandExecutor = Hosihikari.Binding.Endstone.CommandExecutor;
 using IdiomaticCommandSender = Hosihikari.Binding.Endstone.CommandSender;
@@ -29,18 +31,24 @@ internal sealed class EndstoneCommandService : ICommandService
 {
     private const string PermissionPrefix = "hosihikari.command.";
 
-    private readonly CommandMap _map;
     private readonly Plugin _plugin;
     private readonly BindingScope _scope;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Registration> _registrations = new(StringComparer.Ordinal);
+    private CommandMap? _map;
 
-    public EndstoneCommandService(CommandMap map, Plugin plugin, BindingScope scope)
+    public EndstoneCommandService(Plugin plugin, BindingScope scope)
     {
-        _map = map;
         _plugin = plugin;
         _scope = scope;
     }
+
+    // The component starts while the Endstone server is still constructing itself (the plugin
+    // loader runs from its constructor), so the server singleton does not exist yet. Resolve the
+    // map at first use instead: registrations arrive from plugin enable hooks, which run after
+    // the constructor returned and the singleton was published.
+    private CommandMap Map =>
+        _map ??= CommandMap.From(InteropCommandMap.Borrow(InteropNativeMethods.GetCommandMap()));
 
     public bool IsAvailable => true;
 
@@ -54,7 +62,7 @@ internal sealed class EndstoneCommandService : ICommandService
         var name = definition.Name.ToLowerInvariant();
         lock (_gate)
         {
-            var existing = _map.GetCommand(name);
+            var existing = Map.GetCommand(name);
             if (existing is not null)
             {
                 return Replace(existing, definition, name, handler);
@@ -63,7 +71,7 @@ internal sealed class EndstoneCommandService : ICommandService
             var registration = new Registration(this, definition, name, handler);
             try
             {
-                _map.Register(
+                Map.Register(
                     name,
                     definition.Description,
                     BuildUsages(name, definition),
@@ -169,8 +177,11 @@ internal sealed class EndstoneCommandService : ICommandService
             return [];
         }
 
-        var usages = new string[definition.Arguments.Count];
-        for (var index = 0; index < usages.Length; index++)
+        // One cumulative usage: BDS selects an overload by its first parameter and does not
+        // backtrack across separate usage lines, so a trailing optional belongs in the same
+        // line, in brackets (the engine's own commands do the same: /ban <name: str> [reason]).
+        var parts = new string[definition.Arguments.Count];
+        for (var index = 0; index < parts.Length; index++)
         {
             var argument = definition.Arguments[index];
             var type = argument.Kind switch
@@ -181,12 +192,11 @@ internal sealed class EndstoneCommandService : ICommandService
                 CommandArgumentKind.String => "string",
                 _ => throw new InvalidOperationException($"Unknown argument kind {argument.Kind}."),
             };
-            usages[index] = argument.Required
-                ? $"/{name} <{argument.Name}: {type}>"
-                : $"/{name} [{argument.Name}: {type}]";
+            var token = $"{argument.Name}: {type}";
+            parts[index] = argument.Required ? $"<{token}>" : $"[{token}]";
         }
 
-        return usages;
+        return [$"/{name} {string.Join(' ', parts)}"];
     }
 
     internal static string[] BuildPermissions(string name, CommandDefinition definition) =>
