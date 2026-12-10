@@ -11,11 +11,23 @@ namespace Hosihikari.Extension.Command.LeviLamina;
 /// <c>TryAsPlayer</c> yields null rather than a wrong object for a non-player entity. Resolved
 /// once — an origin is only valid for the call, and the context may read the sender more than once.
 /// </remarks>
-internal sealed class LeviLaminaCommandSender(InteropCommandOrigin origin) : ICommandSender
+internal sealed class LeviLaminaCommandSender(
+    InteropCommandOrigin origin,
+    Func<string, CommandPermission?> levelOf
+) : ICommandSender
 {
     public string Name { get; } = origin.getName();
 
     public IPlayerView? Player { get; } = ResolvePlayer(origin);
+
+    public CommandPermission PermissionLevel { get; } = (CommandPermission)origin.getPermissionsLevel();
+
+    public bool HasPermission(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        // An unknown name is the unregistered-node default: operators pass, players are refused.
+        return PermissionLevel >= (levelOf(name) ?? CommandPermission.Admin);
+    }
 
     private static IPlayerView? ResolvePlayer(InteropCommandOrigin origin) =>
         origin.getEntity()?.TryAsPlayer() is { } player ? new LeviLaminaPlayerView(player) : null;

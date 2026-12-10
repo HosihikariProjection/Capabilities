@@ -86,17 +86,23 @@ internal sealed unsafe class LeviLaminaCommandService : ICommandService
         );
 
         _overloads[definition.Name] = overload;
+        _levels[definition.Name] = definition.Permission;
         _scope.Track(registration);
         return registration;
     }
 
     private readonly Dictionary<string, InteropRuntimeOverload> _overloads = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, CommandPermission> _levels = new(StringComparer.Ordinal);
+
+    private CommandPermission? LevelOf(string name) =>
+        _levels.TryGetValue(name, out var level) ? level : null;
 
     internal void Forget(string name)
     {
         // The overload is not disposed: the handle keeps what registration built, and the
         // registrar outlives every plugin, so dropping the managed reference is enough.
         _overloads.Remove(name);
+        _levels.Remove(name);
     }
 
     private static InteropKind KindOf(CommandArgumentKind kind) =>
@@ -128,6 +134,8 @@ internal sealed unsafe class LeviLaminaCommandService : ICommandService
         }
 
         public GCHandle Handle { get; }
+
+        internal LeviLaminaCommandService Service => _service;
 
         /// <summary>Set once disposed; the trampoline answers the tombstone instead of dispatching.</summary>
         internal volatile bool Dead;
@@ -169,7 +177,7 @@ internal sealed unsafe class LeviLaminaCommandService : ICommandService
                 return;
             }
 
-            var sender = new LeviLaminaCommandSender(nativeOrigin);
+            var sender = new LeviLaminaCommandSender(nativeOrigin, registration.Service.LevelOf);
             var declared = registration.Definition.Arguments;
 
             var context = new CommandContext(

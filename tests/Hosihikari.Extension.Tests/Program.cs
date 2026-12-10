@@ -430,6 +430,8 @@ var consoleRegistration = bedrock.Register(
         handled++;
         consoleSender = context.Sender.Name;
         consolePlayer = context.Sender.Player;
+        Check("the console reports the host level", context.Sender.PermissionLevel == CommandPermission.Host);
+        Check("the console holds an unregistered node", context.Sender.HasPermission("nobody-registered-this"));
         context.Reply("line one");
         context.Reply("line two");
     }
@@ -443,10 +445,23 @@ Check("a clean run writes no error", bedrockDirector.Errors.Count == 0);
 Check("the clean run called the handler once", handled == 1);
 
 bedrockDirector.SenderPlayerValue = 0x2000;
+bedrockDirector.SenderPermissionValue = CommandPermission.Any;
 IPlayerView? playerSender = null;
-bedrock.Register(new CommandDefinition("who", "d"), context => playerSender = context.Sender.Player);
+bool? playerUnknown = null;
+bool? playerRegistered = null;
+bedrock.Register(
+    new CommandDefinition("who", "d"),
+    context =>
+    {
+        playerSender = context.Sender.Player;
+        playerUnknown = context.Sender.HasPermission("nobody-registered-this");
+        playerRegistered = context.Sender.HasPermission("who");
+    }
+);
 Fire(bedrockDirector, bedrockDirector.Registered.Count - 1);
 Check("a player origin resolves a player", playerSender is { Name: "Steve" });
+Check("a player is refused an unregistered node", playerUnknown == false);
+Check("a player passes an Any command", playerRegistered == true);
 
 consoleRegistration.Dispose();
 var errorsBefore = bedrockDirector.Errors.Count;
@@ -786,6 +801,11 @@ sealed class FakeSender(IPlayerView? player = null) : ICommandSender
     public string Name => player?.Name ?? "Console";
 
     public IPlayerView? Player => player;
+
+    public CommandPermission PermissionLevel =>
+        player is null ? CommandPermission.Host : CommandPermission.Any;
+
+    public bool HasPermission(string name) => PermissionLevel >= CommandPermission.Admin;
 }
 
 sealed class FakeDirector : IDirector
@@ -842,6 +862,10 @@ sealed class FakeDirector : IDirector
     public string SenderName(nint origin) => "Server";
 
     public nint SenderPlayer(nint origin) => SenderPlayerValue;
+
+    public CommandPermission SenderPermissionValue { get; set; } = CommandPermission.Host;
+
+    public CommandPermission SenderPermission(nint origin) => SenderPermissionValue;
 
     public void Success(nint output, string line) => Successes.Add(line);
 
