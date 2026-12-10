@@ -10,12 +10,13 @@
 
   <!-- Only the carrier-neutral contracts: the tests exercise the plugin-facing surface
        without an adapter, which is also the "capability unavailable" path. The Bedrock adapter
-       is referenced for its director seam, which the tests drive through a fake. -->
+       and the Endstone adapter for its definition checks, which run without a live map. -->
   <ItemGroup>
     <ProjectReference Include="../../src/Hosihikari.Extension.Abstractions/Hosihikari.Extension.Abstractions.csproj" />
     <ProjectReference Include="../../src/Hosihikari.Extension.Async/Hosihikari.Extension.Async.csproj" />
     <ProjectReference Include="../../src/Hosihikari.Extension.Command/Hosihikari.Extension.Command.csproj" />
     <ProjectReference Include="../../src/Hosihikari.Extension.Command.Bedrock/Hosihikari.Extension.Command.Bedrock.csproj" />
+    <ProjectReference Include="../../src/Hosihikari.Extension.Command.Endstone/Hosihikari.Extension.Command.Endstone.csproj" />
     <ProjectReference Include="../../src/Hosihikari.Extension.Event/Hosihikari.Extension.Event.csproj" />
     <ProjectReference Include="../../src/Hosihikari.Extension.Hook/Hosihikari.Extension.Hook.csproj" />
     <ProjectReference Include="../../src/Hosihikari.Extension.UI/Hosihikari.Extension.UI.csproj" />

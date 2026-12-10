@@ -4,6 +4,7 @@ using Hosihikari.Extension.Abstractions;
 using Hosihikari.Extension.Async;
 using Hosihikari.Extension.Command;
 using Hosihikari.Extension.Command.Bedrock;
+using Hosihikari.Extension.Command.Endstone;
 using Hosihikari.Extension.Event;
 using Hosihikari.Extension.Hook;
 using Hosihikari.Extension.UI;
@@ -494,6 +495,83 @@ Check(
         )
     )
 );
+// Endstone adapter definition checks (a live map is not needed): usage lines follow the
+// declared kinds and requiredness, the permission becomes a node only above Any, and the shape
+// rules are the same as the other adapters'.
+var endstoneMixed = new CommandDefinition(
+    "mixed",
+    "d",
+    CommandPermission.Admin,
+    [
+        new CommandArgument("count", CommandArgumentKind.Integer),
+        new CommandArgument("ratio", CommandArgumentKind.Float),
+        new CommandArgument("force", CommandArgumentKind.Boolean),
+        new CommandArgument("word", CommandArgumentKind.String, false),
+    ]
+);
+Check(
+    "endstone renders usages",
+    EndstoneCommandService
+        .BuildUsages("mixed", endstoneMixed)
+        .SequenceEqual(["/mixed <count: int> <ratio: float> <force: int> [word: string]"])
+);
+Check(
+    "endstone renders no usage without arguments",
+    EndstoneCommandService.BuildUsages("bare", new CommandDefinition("bare", "d")).Length == 0
+);
+Check(
+    "endstone maps a level to a permission node",
+    EndstoneCommandService.BuildPermissions("mixed", endstoneMixed) is ["hosihikari.command.mixed"]
+);
+Check(
+    "endstone sets no permission for Any",
+    EndstoneCommandService.BuildPermissions("bare", new CommandDefinition("bare", "d")).Length == 0
+);
+Check(
+    "endstone accepts a valid shape",
+    !Throws<Exception>(() => EndstoneCommandService.ValidateArguments(endstoneMixed))
+);
+Check(
+    "endstone rejects a required argument after an optional",
+    Throws<ArgumentException>(() =>
+        EndstoneCommandService.ValidateArguments(
+            new CommandDefinition(
+                "shape",
+                "d",
+                CommandPermission.Any,
+                [
+                    new CommandArgument("tail", CommandArgumentKind.String, false),
+                    new CommandArgument("head", CommandArgumentKind.String),
+                ]
+            )
+        )
+    )
+);
+Check(
+    "endstone rejects a duplicate argument name",
+    Throws<ArgumentException>(() =>
+        EndstoneCommandService.ValidateArguments(
+            new CommandDefinition(
+                "dupe",
+                "d",
+                CommandPermission.Any,
+                [
+                    new CommandArgument("same", CommandArgumentKind.String),
+                    new CommandArgument("same", CommandArgumentKind.Integer),
+                ]
+            )
+        )
+    )
+);
+Check(
+    "endstone rejects a blank argument name",
+    Throws<ArgumentException>(() =>
+        EndstoneCommandService.ValidateArguments(
+            new CommandDefinition("blank", "d", CommandPermission.Any, [new CommandArgument(" ", CommandArgumentKind.String)])
+        )
+    )
+);
+
 _ = first;
 _ = second;
 _ = foreign;
