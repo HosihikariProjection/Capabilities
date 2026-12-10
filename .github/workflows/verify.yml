@@ -18,7 +18,7 @@ jobs:
         with:
           repository: HosihikariProjection/BindingIdiomatic
           path: Binding.Idiomatic
-          ref: 187a26a62382dbfdf3948f6c08b62d8257b2b2f9
+          ref: 1ef372e8be3cf3a79d606318fbe58a86d039beec
 
       - name: ABI contract
         uses: actions/checkout@v4
@@ -47,14 +47,14 @@ jobs:
         with:
           repository: HosihikariProjection/BedrockBinding
           path: Binding.Bedrock
-          ref: d9b4d3425962d6636251eb38a8624de5c95ac8d8
+          ref: c1df9fb3faa273aacd3f0dbb7631e4f9651bd20f
 
       - name: Plugin Abstractions
         uses: actions/checkout@v4
         with:
           repository: HosihikariFramework/PluginAbstractions
           path: Plugin.Abstractions
-          ref: 82ae455f86d6435205d0dbf8f03a0b13024063ad
+          ref: e4eb6839cd520f36c391d329896d866bf07ea983
 
       - uses: actions/setup-dotnet@v4
         with:
