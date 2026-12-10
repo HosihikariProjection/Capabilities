@@ -37,6 +37,9 @@ internal unsafe interface IDirector
     /// <summary>The origin's entity, or zero for a non-entity origin.</summary>
     nint SenderPlayer(nint origin);
 
+    /// <summary>The origin's permission level; valid only during the call.</summary>
+    CommandPermission SenderPermission(nint origin);
+
     /// <summary>Writes one success line; one call per line.</summary>
     void Success(nint output, string line);
 
@@ -212,6 +215,9 @@ internal sealed unsafe class NativeDirector : IDirector
     }
 
     public nint SenderPlayer(nint origin) => _senderPlayer(origin);
+
+    public CommandPermission SenderPermission(nint origin) =>
+        (CommandPermission)CommandOrigin.Borrow(origin).getPermissionsLevel();
 
     public void Success(nint output, string line)
     {

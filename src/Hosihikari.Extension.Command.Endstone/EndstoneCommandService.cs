@@ -240,7 +240,7 @@ internal sealed class EndstoneCommandService : ICommandService
             : null;
         var declared = registration.Definition.Arguments;
         var context = new CommandContext(
-            new EndstoneCommandSender(sender.Name, player),
+            new EndstoneCommandSender(sender, player),
             (name, kind) => Read(declared, args, name, kind),
             sender.SendMessage
         );

@@ -100,11 +100,18 @@ internal sealed unsafe class BedrockCommandService : ICommandService
             if (_registry == 0)
             {
                 _pending.Add(registration);
+                _levels[name] = definition.Permission;
                 return registration;
             }
         }
 
-        TryRegister(registration);
+        if (TryRegister(registration))
+        {
+            lock (_gate)
+            {
+                _levels[name] = definition.Permission;
+            }
+        }
         return registration;
     }
 
@@ -213,6 +220,7 @@ internal sealed unsafe class BedrockCommandService : ICommandService
             foreach (var registration in pending)
             {
                 _registrations[registration.Name] = registration;
+                _levels[registration.Name] = registration.Definition.Permission;
             }
         }
 
@@ -232,6 +240,17 @@ internal sealed unsafe class BedrockCommandService : ICommandService
         lock (_gate)
         {
             _registrations.Remove(name);
+            _levels.Remove(name);
+        }
+    }
+
+    private readonly Dictionary<string, CommandPermission> _levels = new(StringComparer.Ordinal);
+
+    private CommandPermission? LevelOf(string name)
+    {
+        lock (_gate)
+        {
+            return _levels.TryGetValue(name, out var level) ? level : null;
         }
     }
 
@@ -248,7 +267,9 @@ internal sealed unsafe class BedrockCommandService : ICommandService
             var player = _director.SenderPlayer(origin);
             var sender = new BedrockCommandSender(
                 _director.SenderName(origin),
-                player != 0 ? _resolvePlayer(player) : null
+                player != 0 ? _resolvePlayer(player) : null,
+                _director.SenderPermission(origin),
+                LevelOf
             );
             var declared = registration.Definition.Arguments;
             var context = new CommandContext(
