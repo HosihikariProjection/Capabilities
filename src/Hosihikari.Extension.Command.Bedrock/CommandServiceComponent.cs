@@ -91,10 +91,18 @@ public sealed class CommandServiceComponent : ICarrierComponent
             return null;
         }
 
-        var player = InteropPlayer.tryGetFromEntity(
-            InteropEntityContext.Borrow(actor.getEntityContext()),
-            false
-        );
+#if BEDROCK_ENTITY_CONTEXT_SUFFIXED
+        var context = actor.getEntityContext_c5680340();
+        if (context is null)
+        {
+            return null;
+        }
+#else
+        // The frozen 1.21.3 surface marks this member unprojected and the wrapper throws.
+        var context = InteropEntityContext.Borrow(actor.getEntityContext());
+#endif
+
+        var player = InteropPlayer.tryGetFromEntity(context, false);
         return player is null ? null : new BedrockPlayerView(player, actor.getNameTag());
     }
 }
