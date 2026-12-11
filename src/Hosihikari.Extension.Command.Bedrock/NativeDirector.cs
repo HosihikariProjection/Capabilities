@@ -94,6 +94,7 @@ internal sealed unsafe class NativeDirector : IDirector
         int> _register;
     private readonly delegate* unmanaged[Cdecl]<nint, nint> _senderName;
     private readonly delegate* unmanaged[Cdecl]<nint, nint> _senderPlayer;
+    private readonly delegate* unmanaged[Cdecl]<nint, int> _senderPermission;
     private readonly delegate* unmanaged[Cdecl]<nint, NativeStringView, void> _success;
     private readonly delegate* unmanaged[Cdecl]<nint, NativeStringView, void> _error;
     private readonly delegate* unmanaged[Cdecl]<nint> _lastError;
@@ -118,6 +119,18 @@ internal sealed unsafe class NativeDirector : IDirector
                 NativeLibrary.GetExport(_library, "hosihikari_bedrock_command_sender_name");
             _senderPlayer = (delegate* unmanaged[Cdecl]<nint, nint>)
                 NativeLibrary.GetExport(_library, "hosihikari_bedrock_command_sender_player");
+            // Optional: the frozen 1.21.3 shim carries it; a shim without it falls back to the
+            // managed interop call below.
+            if (
+                NativeLibrary.TryGetExport(
+                    _library,
+                    "hosihikari_bedrock_command_sender_permission",
+                    out var senderPermission
+                )
+            )
+            {
+                _senderPermission = (delegate* unmanaged[Cdecl]<nint, int>)senderPermission;
+            }
             _success = (delegate* unmanaged[Cdecl]<nint, NativeStringView, void>)
                 NativeLibrary.GetExport(_library, "hosihikari_bedrock_command_output_success");
             _error = (delegate* unmanaged[Cdecl]<nint, NativeStringView, void>)
@@ -217,7 +230,9 @@ internal sealed unsafe class NativeDirector : IDirector
     public nint SenderPlayer(nint origin) => _senderPlayer(origin);
 
     public CommandPermission SenderPermission(nint origin) =>
-        (CommandPermission)CommandOrigin.Borrow(origin).getPermissionsLevel();
+        _senderPermission != null
+            ? (CommandPermission)_senderPermission(origin)
+            : (CommandPermission)CommandOrigin.Borrow(origin).getPermissionsLevel();
 
     public void Success(nint output, string line)
     {
