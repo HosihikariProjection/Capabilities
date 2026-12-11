@@ -339,9 +339,10 @@ Check(
     commands.Definition!.Flags == (CommandFlag.NotCheat | CommandFlag.ExecuteDisallowed)
 );
 Check("command returns the registration", registration.Name == "probe");
+var endstoneConsoleSender = new FakeSender();
 commands.Invoke!.Invoke(
     new CommandContext(
-        new FakeSender(),
+        endstoneConsoleSender,
         (name, kind) =>
             name switch
             {
@@ -355,9 +356,11 @@ commands.Invoke!.Invoke(
     )
 );
 Check("the console sender carries no player", seenPlayer is null);
+Check("the console sender is not an actor", !endstoneConsoleSender.IsActor);
+var endstonePlayerSender = new FakeSender(new FakePlayer());
 commands.Invoke!.Invoke(
     new CommandContext(
-        new FakeSender(new FakePlayer()),
+        endstonePlayerSender,
         (name, kind) =>
             name switch
             {
@@ -370,6 +373,7 @@ commands.Invoke!.Invoke(
     )
 );
 Check("the player sender carries the player", seenPlayer is { Name: "Steve" });
+Check("the player sender is an actor", endstonePlayerSender.IsActor);
 Check("command forwards the handler twice", ran == 2);
 registration.Dispose();
 Check("disposing the registration reaches the adapter", commands.Disposed);
@@ -422,6 +426,7 @@ Check("the flush forwards name, permission and optional count", bedrockDirector.
 
 var consoleSender = "";
 IPlayerView? consolePlayer = new FakePlayer();
+bool? consoleIsActor = null;
 var handled = 0;
 var consoleRegistration = bedrock.Register(
     new CommandDefinition("probe", "d"),
@@ -430,6 +435,7 @@ var consoleRegistration = bedrock.Register(
         handled++;
         consoleSender = context.Sender.Name;
         consolePlayer = context.Sender.Player;
+        consoleIsActor = context.Sender.IsActor;
         Check("the console reports the host level", context.Sender.PermissionLevel == CommandPermission.Host);
         Check("the console holds an unregistered node", context.Sender.HasPermission("nobody-registered-this"));
         context.Reply("line one");
@@ -440,6 +446,7 @@ var consoleCall = bedrockDirector.Registered.Count - 1;
 Fire(bedrockDirector, consoleCall);
 Check("the console maps to the name Server", consoleSender == "Server");
 Check("the console has no player", consolePlayer is null);
+Check("the console sender is not an actor", consoleIsActor == false);
 Check("one reply call is one line", bedrockDirector.Successes.SequenceEqual(["line one", "line two"]));
 Check("a clean run writes no error", bedrockDirector.Errors.Count == 0);
 Check("the clean run called the handler once", handled == 1);
@@ -447,6 +454,7 @@ Check("the clean run called the handler once", handled == 1);
 bedrockDirector.SenderPlayerValue = 0x2000;
 bedrockDirector.SenderPermissionValue = CommandPermission.Any;
 IPlayerView? playerSender = null;
+bool? playerIsActor = null;
 bool? playerUnknown = null;
 bool? playerRegistered = null;
 bedrock.Register(
@@ -454,12 +462,14 @@ bedrock.Register(
     context =>
     {
         playerSender = context.Sender.Player;
+        playerIsActor = context.Sender.IsActor;
         playerUnknown = context.Sender.HasPermission("nobody-registered-this");
         playerRegistered = context.Sender.HasPermission("who");
     }
 );
 Fire(bedrockDirector, bedrockDirector.Registered.Count - 1);
 Check("a player origin resolves a player", playerSender is { Name: "Steve" });
+Check("a player origin is an actor", playerIsActor == true);
 Check("a player is refused an unregistered node", playerUnknown == false);
 Check("a player passes an Any command", playerRegistered == true);
 
@@ -801,6 +811,8 @@ sealed class FakeSender(IPlayerView? player = null) : ICommandSender
     public string Name => player?.Name ?? "Console";
 
     public IPlayerView? Player => player;
+
+    public bool IsActor => player is not null;
 
     public CommandPermission PermissionLevel =>
         player is null ? CommandPermission.Host : CommandPermission.Any;

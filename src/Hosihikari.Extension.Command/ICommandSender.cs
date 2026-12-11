@@ -15,6 +15,13 @@ public interface ICommandSender
     /// <summary>The player behind the sender, or <see langword="null"/> for a non-player origin.</summary>
     IPlayerView? Player { get; }
 
+    /// <summary>Whether the sender is an in-world actor. Players are actors; the console is not.</summary>
+    /// <remarks>
+    /// The name-only origins (console, command block, wrappers) answer false. Use this to tell an
+    /// <c>execute as</c> entity origin apart from the console when <see cref="Player"/> is null.
+    /// </remarks>
+    bool IsActor { get; }
+
     /// <summary>The trust level the carrier gives the sender.</summary>
     /// <remarks>
     /// The console is at least <see cref="CommandPermission.Host"/> on every carrier; a player
