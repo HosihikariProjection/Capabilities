@@ -235,12 +235,13 @@ internal sealed class EndstoneCommandService : ICommandService
             return;
         }
 
-        var player = sender.AsPlayer(_scope) is { } nativePlayer
+        var actor = sender.AsActor();
+        var player = actor?.AsPlayer(_scope) is { } nativePlayer
             ? new EndstonePlayerView(nativePlayer)
             : null;
         var declared = registration.Definition.Arguments;
         var context = new CommandContext(
-            new EndstoneCommandSender(sender, player),
+            new EndstoneCommandSender(sender, actor, player),
             (name, kind) => Read(declared, args, name, kind),
             sender.SendMessage
         );

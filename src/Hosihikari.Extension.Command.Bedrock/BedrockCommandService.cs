@@ -268,6 +268,7 @@ internal sealed unsafe class BedrockCommandService : ICommandService
             var sender = new BedrockCommandSender(
                 _director.SenderName(origin),
                 player != 0 ? _resolvePlayer(player) : null,
+                player != 0,
                 _director.SenderPermission(origin),
                 LevelOf
             );
