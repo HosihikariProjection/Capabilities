@@ -18,7 +18,7 @@ jobs:
         with:
           repository: HosihikariProjection/BindingIdiomatic
           path: Binding.Idiomatic
-          ref: 1ef372e8be3cf3a79d606318fbe58a86d039beec
+          ref: cd149822b23dc2a4e293767d943d922efcc1b6bb
 
       - name: ABI contract
         uses: actions/checkout@v4
