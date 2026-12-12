@@ -20,5 +20,6 @@
     <ProjectReference Include="../../src/Hosihikari.Extension.Event/Hosihikari.Extension.Event.csproj" />
     <ProjectReference Include="../../src/Hosihikari.Extension.Hook/Hosihikari.Extension.Hook.csproj" />
     <ProjectReference Include="../../src/Hosihikari.Extension.UI/Hosihikari.Extension.UI.csproj" />
+    <ProjectReference Include="../../src/Hosihikari.Extension.UI.Bedrock/Hosihikari.Extension.UI.Bedrock.csproj" />
   </ItemGroup>
 </Project>

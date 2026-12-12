@@ -8,6 +8,8 @@ using Hosihikari.Extension.Command.Endstone;
 using Hosihikari.Extension.Event;
 using Hosihikari.Extension.Hook;
 using Hosihikari.Extension.UI;
+using Hosihikari.Extension.UI.Bedrock;
+using InteropPlayer = Hosihikari.Binding.Bedrock.Interop.Player;
 
 var failures = 0;
 
@@ -520,6 +522,243 @@ Check(
         )
     )
 );
+
+// Bedrock UI adapter: the wire JSON, the element-to-button map, id filtering, the modal
+// inversions, and the dead-before-callback rule. The bridge and transport are fakes; the player
+// view only carries a borrowed InteropPlayer handle, so nothing reaches native code.
+var uiBridge = new FakeFormBridge();
+var uiTransport = new FakeFormTransport();
+var uiLogs = new List<string>();
+var bedrockUi = new BedrockUiService(uiBridge, uiTransport, uiLogs.Add);
+bedrockUi.Attach();
+Check("the bedrock ui hook is attached", uiBridge.AttachCallback != 0);
+
+var bedrockPlayer = new FakePlayer { NativeView = InteropPlayer.Borrow(0x4000) };
+
+var actionPayload = FormPayload.BuildAction(
+    new ActionFormDefinition(
+        "Title \"T\"",
+        "Body",
+        (IReadOnlyList<ActionFormElementDefinition>)
+            [
+                new ActionFormHeaderDefinition("Head"),
+                new ActionFormLabelDefinition("Label"),
+                new ActionFormDividerDefinition(),
+                new ActionButtonDefinition("One", "textures/items/apple"),
+                new ActionButtonDefinition("Two <&>", "https://example.invalid/icon.png"),
+            ]
+    )
+);
+Check(
+    "the action payload keeps the wire shape and escapes text",
+    actionPayload.Json
+        == "{\"type\":\"form\",\"title\":{\"rawtext\":[{\"text\":\"Title \\u0022T\\u0022\"}]},"
+            + "\"content\":{\"rawtext\":[{\"text\":\"Body\"}]},\"elements\":["
+            + "{\"type\":\"header\",\"text\":{\"rawtext\":[{\"text\":\"Head\"}]}},"
+            + "{\"type\":\"label\",\"text\":{\"rawtext\":[{\"text\":\"Label\"}]}},"
+            + "{\"type\":\"divider\",\"text\":\"\"},"
+            + "{\"type\":\"button\",\"text\":{\"rawtext\":[{\"text\":\"One\"}]},"
+            + "\"image\":{\"type\":\"path\",\"data\":\"textures/items/apple\"}},"
+            + "{\"type\":\"button\",\"text\":{\"rawtext\":[{\"text\":\"Two \\u003C\\u0026\\u003E\"}]},"
+            + "\"image\":{\"type\":\"url\",\"data\":\"https://example.invalid/icon.png\"}}]}"
+);
+Check(
+    "the element map marks decorations and numbers buttons",
+    actionPayload.ElementToButton is [-1, -1, -1, 0, 1]
+);
+Check(
+    "the modal payload is the two-button shape",
+    FormPayload.BuildModal(new ModalFormDefinition("Sure", "Body", "Yes", "No"))
+        == "{\"type\":\"modal\",\"title\":{\"rawtext\":[{\"text\":\"Sure\"}]},"
+            + "\"content\":{\"rawtext\":[{\"text\":\"Body\"}]},"
+            + "\"button1\":{\"rawtext\":[{\"text\":\"Yes\"}]},"
+            + "\"button2\":{\"rawtext\":[{\"text\":\"No\"}]}}"
+);
+
+// A submit on decoration is dropped, but the form is consumed and the handle was already dead.
+ActionFormResponse? bedrockAction = null;
+var droppedHandle = bedrockUi.ShowActionForm(
+    bedrockPlayer,
+    new ActionFormDefinition(
+        "Pick",
+        "Body",
+        (IReadOnlyList<ActionFormElementDefinition>)
+            [new ActionFormHeaderDefinition("Head"), new ActionButtonDefinition("One")]
+    ),
+    response => bedrockAction = response
+);
+bedrockUi.Dispatch(
+    new NativeFormResponse
+    {
+        FormId = uiTransport.Sends[^1].Id,
+        Kind = FormResultKind.Index,
+        Index = 0,
+    }
+);
+Check("the action payload was sent with its player", uiTransport.Sends[^1].Player == 0x4000);
+Check("a submit on decoration is dropped", bedrockAction is null && !droppedHandle.IsLive);
+
+// A button submit reports the button ordinal, not the element ordinal; the callback sees a dead
+// handle, an unknown id is ignored, and a dispose only stops updates.
+var deadInCallback = true;
+IFormHandle actionHandle = null!;
+actionHandle = bedrockUi.ShowActionForm(
+    bedrockPlayer,
+    new ActionFormDefinition(
+        "Pick",
+        "Body",
+        (IReadOnlyList<ActionFormElementDefinition>)
+            [new ActionFormHeaderDefinition("Head"), new ActionButtonDefinition("One")]
+    ),
+    response =>
+    {
+        bedrockAction = response;
+        deadInCallback = !actionHandle.IsLive;
+    }
+);
+var actionId = uiTransport.Sends[^1].Id;
+bedrockUi.Dispatch(new NativeFormResponse { FormId = actionId + 100, Kind = FormResultKind.Index, Index = 1 });
+Check("an unknown form id is ignored", bedrockAction is null);
+Check("the unknown id leaves the handle live", actionHandle.IsLive);
+bedrockUi.Dispatch(new NativeFormResponse { FormId = actionId, Kind = FormResultKind.Index, Index = 1 });
+Check("the element ordinal maps to the button ordinal", bedrockAction is { ButtonIndex: 0 });
+Check("the handle is dead inside the callback", deadInCallback && !actionHandle.IsLive);
+Check("the bedrock handle never updates", !actionHandle.SupportsUpdate && !actionHandle.TryUpdate());
+actionHandle.Dispose();
+Check("disposing leaves it dead", !actionHandle.IsLive);
+
+// Message submits invert the wire boolean onto the contract enum; a close reaches the definition.
+MessageFormResponse? messageResponse = null;
+var bedrockMessageClosed = 0;
+var bedrockMessageHandle = bedrockUi.ShowMessageForm(
+    bedrockPlayer,
+    new MessageFormDefinition("Ask", "Body", "Yes", "No", () => bedrockMessageClosed++),
+    response => messageResponse = response
+);
+bedrockUi.Dispatch(
+    new NativeFormResponse
+    {
+        FormId = uiTransport.Sends[^1].Id,
+        Kind = FormResultKind.Choice,
+        Choice = 0,
+    }
+);
+Check("a message false picks Button2", messageResponse is { Button: MessageFormButton.Button2 });
+Check("the answered message handle is dead", !bedrockMessageHandle.IsLive);
+messageResponse = null;
+_ = bedrockUi.ShowMessageForm(
+    bedrockPlayer,
+    new MessageFormDefinition("Ask", "Body", "Yes", "No"),
+    response => messageResponse = response
+);
+bedrockUi.Dispatch(
+    new NativeFormResponse
+    {
+        FormId = uiTransport.Sends[^1].Id,
+        Kind = FormResultKind.Choice,
+        Choice = 1,
+    }
+);
+Check("a message true picks Button1", messageResponse is { Button: MessageFormButton.Button1 });
+
+// Modal submits use the same boolean, with true as the upper button; a close is a close.
+ModalFormResponse? modalResponse = null;
+_ = bedrockUi.ShowModalForm(
+    bedrockPlayer,
+    new ModalFormDefinition("Sure", "Body", "Yes", "No"),
+    response => modalResponse = response
+);
+bedrockUi.Dispatch(
+    new NativeFormResponse
+    {
+        FormId = uiTransport.Sends[^1].Id,
+        Kind = FormResultKind.Choice,
+        Choice = 1,
+    }
+);
+Check("a modal true picks the upper button", modalResponse is { Button: ModalFormSelectedButton.Upper });
+modalResponse = null;
+_ = bedrockUi.ShowModalForm(
+    bedrockPlayer,
+    new ModalFormDefinition("Sure", "Body", "Yes", "No", () => bedrockMessageClosed++),
+    response => modalResponse = response
+);
+bedrockUi.Dispatch(
+    new NativeFormResponse
+    {
+        FormId = uiTransport.Sends[^1].Id,
+        Kind = FormResultKind.Choice,
+        Choice = 0,
+    }
+);
+Check("a modal false picks the lower button", modalResponse is { Button: ModalFormSelectedButton.Lower });
+_ = bedrockUi.ShowModalForm(
+    bedrockPlayer,
+    new ModalFormDefinition("Sure", "Body", "Yes", "No", () => bedrockMessageClosed++)
+);
+bedrockUi.Dispatch(
+    new NativeFormResponse { FormId = uiTransport.Sends[^1].Id, Kind = FormResultKind.Close }
+);
+Check("a close reaches the definition handler", bedrockMessageClosed == 1);
+
+// An action form takes its close from the parameter; a throwing callback is logged.
+var actionClosed = 0;
+_ = bedrockUi.ShowActionForm(
+    bedrockPlayer,
+    new ActionFormDefinition("Pick", "Body", [new ActionButtonDefinition("One")]),
+    _ => throw new InvalidOperationException("boom"),
+    () => actionClosed++
+);
+bedrockUi.Dispatch(
+    new NativeFormResponse
+    {
+        FormId = uiTransport.Sends[^1].Id,
+        Kind = FormResultKind.Index,
+        Index = 0,
+    }
+);
+Check("a throwing callback is logged", uiLogs.Any(line => line.Contains("boom")));
+_ = bedrockUi.ShowActionForm(
+    bedrockPlayer,
+    new ActionFormDefinition("Pick", "Body", [new ActionButtonDefinition("One")]),
+    null,
+    () => actionClosed++
+);
+bedrockUi.Dispatch(
+    new NativeFormResponse { FormId = uiTransport.Sends[^1].Id, Kind = FormResultKind.Close }
+);
+Check("the action close parameter is used", actionClosed == 1);
+
+// A view that did not come from the Bedrock adapter is rejected before any send.
+Check(
+    "a foreign view is rejected",
+    Throws<ArgumentException>(() =>
+        bedrockUi.ShowActionForm(
+            new FakePlayer(),
+            new ActionFormDefinition("Pick", "Body", [new ActionButtonDefinition("One")])
+        )
+    )
+);
+
+// Stop kills everything outstanding and a later response is ignored.
+var stoppedHandle = bedrockUi.ShowActionForm(
+    bedrockPlayer,
+    new ActionFormDefinition("Pick", "Body", [new ActionButtonDefinition("One")])
+);
+var stoppedId = uiTransport.Sends[^1].Id;
+bedrockUi.Stop();
+Check("stop kills outstanding handles", !stoppedHandle.IsLive);
+bedrockUi.Dispatch(new NativeFormResponse { FormId = stoppedId, Kind = FormResultKind.Index, Index = 0 });
+Check("a response after stop is ignored", bedrockAction is { ButtonIndex: 0 });
+
+// A failing attach surfaces the shim error.
+var refusingBridge = new FakeFormBridge { AttachResult = -1, LastErrorText = "hook refused" };
+var refusingUi = new BedrockUiService(refusingBridge, uiTransport, uiLogs.Add);
+Check(
+    "a refused attach throws with the shim error",
+    Throws<InvalidOperationException>(() => refusingUi.Attach())
+        && refusingBridge.LastErrorText == "hook refused"
+);
 // Endstone adapter definition checks (a live map is not needed): usage lines follow the
 // declared kinds and requiredness, the permission becomes a node only above Any, and the shape
 // rules are the same as the other adapters'.
@@ -610,7 +849,7 @@ sealed class FakePlayer : IPlayerView
 
     public string Xuid => "";
 
-    public object? NativeView => null;
+    public object? NativeView { get; set; }
 }
 
 sealed class FakeAsyncService : IAsyncService
@@ -887,4 +1126,31 @@ sealed class FakeDirector : IDirector
 
     public unsafe void FireCapture(nint registry) =>
         ((delegate* unmanaged[Cdecl]<nint, nint, void>)CaptureCallback)(registry, CaptureUserData);
+}
+
+sealed class FakeFormBridge : IFormBridge
+{
+    public nint AttachCallback { get; private set; }
+
+    public int AttachResult { get; init; }
+
+    public string? LastErrorText { get; init; }
+
+    public int Attach(nint callback, nint userData)
+    {
+        AttachCallback = callback;
+        return AttachResult;
+    }
+
+    public string? LastError() => LastErrorText;
+}
+
+sealed class FakeFormTransport : IFormTransport
+{
+    public sealed record SendCall(nint Player, uint Id, string Json);
+
+    public List<SendCall> Sends { get; } = [];
+
+    public void Send(nint player, uint formId, string json) =>
+        Sends.Add(new SendCall(player, formId, json));
 }

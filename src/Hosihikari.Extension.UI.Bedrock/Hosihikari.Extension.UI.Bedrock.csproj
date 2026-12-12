@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- The interop surface marks members [Obsolete] only where it cannot project them; the
+         adapter only reaches projected ones. The initializer stays for hosts that fire it. -->
+    <NoWarn>$(NoWarn);CS1591;CS0618;CA2255</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <PackageId>Hosihikari.Extension.UI.Bedrock</PackageId>
+    <Version>1.21.3-r0</Version>
+    <Authors>Hosihikari</Authors>
+    <Description>Self-hosted Bedrock form adapter and carrier component for the UI capability.</Description>
+    <PackageLicenseExpression>LGPL-3.0-or-later</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/HosihikariProjection/Capabilities</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>minecraft;bedrock;bds;hosihikari;extension;ui;bedrock-binding</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Hosihikari.Extension.UI/Hosihikari.Extension.UI.csproj" />
+    <ProjectReference Include="../Hosihikari.Carrier/Hosihikari.Carrier.csproj" />
+    <ProjectReference
+      Include="$(PluginAbstractionsProjectPath)"
+      Condition="'$(PluginAbstractionsProjectPath)' != ''"
+    />
+    <ProjectReference
+      Include="../../../../Framework/Plugin.Abstractions/src/Hosihikari.Plugin.Abstractions.csproj"
+      Condition="'$(PluginAbstractionsProjectPath)' == ''"
+    />
+    <ProjectReference
+      Include="$(BedrockInteropProjectPath)"
+      Condition="'$(BedrockInteropProjectPath)' != ''"
+    />
+    <ProjectReference
+      Include="../../../Binding.Bedrock/src/Hosihikari.Binding.Bedrock.Interop/Hosihikari.Binding.Bedrock.Interop.csproj"
+      Condition="'$(BedrockInteropProjectPath)' == ''"
+    />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Hosihikari.Extension.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>
