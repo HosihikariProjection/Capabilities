@@ -32,9 +32,10 @@ public sealed class UiServiceComponent : ICarrierComponent
             }
 
             var bridge = new BedrockBridge(shimPath);
+            var transport = new NativeFormTransport(bridge);
             var service = new BedrockUiService(
                 bridge,
-                new NativeFormTransport(),
+                transport,
                 message => context.Logger.LogWarning("{Message}", message)
             );
             service.Attach();

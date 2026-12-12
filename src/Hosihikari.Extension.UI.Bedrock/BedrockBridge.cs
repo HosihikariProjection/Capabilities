@@ -16,10 +16,12 @@ internal sealed unsafe class BedrockBridge : IFormBridge
 
     private const string AttachExport = "hosihikari_bedrock_ui_attach";
     private const string LastErrorExport = "hosihikari_bedrock_ui_last_error";
+    private const string SendPacketExport = "hosihikari_bedrock_player_send_packet";
 
     private readonly nint _library;
     private readonly delegate* unmanaged[Cdecl]<nint, nint, int> _attach;
     private readonly delegate* unmanaged[Cdecl]<nint> _lastError;
+    private readonly delegate* unmanaged[Cdecl]<nint, nint, void> _sendPacket;
 
     /// <summary>Loads the shim and binds the form exports.</summary>
     /// <exception cref="InvalidOperationException">The shim has no form exports.</exception>
@@ -33,6 +35,8 @@ internal sealed unsafe class BedrockBridge : IFormBridge
                 NativeLibrary.GetExport(_library, AttachExport);
             _lastError = (delegate* unmanaged[Cdecl]<nint>)
                 NativeLibrary.GetExport(_library, LastErrorExport);
+            _sendPacket = (delegate* unmanaged[Cdecl]<nint, nint, void>)
+                NativeLibrary.GetExport(_library, SendPacketExport);
         }
         catch
         {
@@ -42,6 +46,13 @@ internal sealed unsafe class BedrockBridge : IFormBridge
     }
 
     public int Attach(nint callback, nint userData) => _attach(callback, userData);
+
+    /// <summary>Sends a borrowed packet through the borrowed player.</summary>
+    /// <remarks>
+    /// The projected <c>Player.sendNetworkPacket</c> is an empty stub on this surface, so the
+    /// shim makes the call through the object's virtual slot instead.
+    /// </remarks>
+    public void SendPacket(nint player, nint packet) => _sendPacket(player, packet);
 
     public string? LastError()
     {

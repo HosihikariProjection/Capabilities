@@ -304,9 +304,8 @@ internal static class Registration
     {
         try
         {
-            UiExtension.Use(
-                new BedrockUiService(new BedrockBridge(BedrockBridge.DefaultPath), new NativeFormTransport(), _ => { })
-            );
+            var bridge = new BedrockBridge(BedrockBridge.DefaultPath);
+            UiExtension.Use(new BedrockUiService(bridge, new NativeFormTransport(bridge), _ => { }));
         }
         catch
         {
