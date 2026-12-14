@@ -48,7 +48,12 @@
       Condition="'$(AbiProjectPath)' == ''"
     />
     <ProjectReference
+      Include="$(BedrockIdiomaticProjectPath)"
+      Condition="'$(BedrockIdiomaticProjectPath)' != ''"
+    />
+    <ProjectReference
       Include="../../../Binding.Idiomatic/src/Hosihikari.Binding/Hosihikari.Binding.csproj"
+      Condition="'$(BedrockIdiomaticProjectPath)' == ''"
     />
   </ItemGroup>
 
