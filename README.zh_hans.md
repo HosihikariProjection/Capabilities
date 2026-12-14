@@ -12,6 +12,7 @@
 | `Hosihikari.Extension.Event.LeviLamina` | LeviLamina 适配器与载体组件             | 26.60.8-r0                     |
 | `Hosihikari.Extension.Hook`             | Hook 能力（Paper 式运行期挂钩）         | 0.1.0                          |
 | `Hosihikari.Extension.Hook.LeviLamina`  | LeviLamina Hook 适配器                  | 跟随 LeviLamina Idiomatic 版本 |
+| `Hosihikari.Extension.Hook.Bedrock`     | 自持态 Bedrock Hook 适配器与组件        | 1.21.3-r0                      |
 | `Hosihikari.Extension.UI`               | UI 能力（表单）                         | 0.2.0                          |
 | `Hosihikari.Extension.UI.Endstone`      | Endstone 表单适配器                     | 跟随 Endstone Idiomatic 版本   |
 | `Hosihikari.Extension.UI.LeviLamina`    | LeviLamina 表单适配器与组件             | 26.60.12-r0                    |
@@ -21,6 +22,7 @@
 | `Hosihikari.Extension.Async`            | Async 能力（服务端线程调度）            | 0.1.0                          |
 | `Hosihikari.Extension.Async.LeviLamina` | LeviLamina Async 适配器                 | 26.60.8-r0                     |
 | `Hosihikari.Extension.Async.Endstone`   | Endstone Async 适配器与载体组件         | 跟随 Endstone Idiomatic 版本   |
+| `Hosihikari.Extension.Async.Bedrock`    | 自持态 Bedrock Async 适配器与组件       | 1.21.3-r0                      |
 | `Hosihikari.Extension.Command`          | 命令能力（注册与派发）                  | 0.1.0                          |
 | `Hosihikari.Extension.Command.LeviLamina` | LeviLamina 命令适配器与组件           | 26.60.12-r0                    |
 | `Hosihikari.Extension.Command.Bedrock`  | 自持态 Bedrock 命令适配器与组件         | 1.21.3-r0                      |
