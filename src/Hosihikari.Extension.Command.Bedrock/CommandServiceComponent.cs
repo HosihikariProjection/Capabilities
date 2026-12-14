@@ -3,7 +3,6 @@ using Hosihikari.Carrier;
 using Hosihikari.Extension.Abstractions;
 using Microsoft.Extensions.Logging;
 using InteropActor = Hosihikari.Binding.Bedrock.Interop.Actor;
-using InteropEntityContext = Hosihikari.Binding.Bedrock.Interop.EntityContext;
 using InteropPlayer = Hosihikari.Binding.Bedrock.Interop.Player;
 
 namespace Hosihikari.Extension.Command.Bedrock;
@@ -83,26 +82,11 @@ public sealed class CommandServiceComponent : ICarrierComponent
     }
 
     /// <summary>Resolves an origin entity to a player view when it is one.</summary>
-    private static IPlayerView? ResolvePlayer(nint actorHandle)
-    {
-        var actor = InteropActor.Borrow(actorHandle);
-        if (!actor.isPlayer())
-        {
-            return null;
-        }
-
-#if BEDROCK_ENTITY_CONTEXT_SUFFIXED
-        var context = actor.getEntityContext_c5680340();
-        if (context is null)
-        {
-            return null;
-        }
-#else
-        // The frozen 1.21.3 surface marks this member unprojected and the wrapper throws.
-        var context = InteropEntityContext.Borrow(actor.getEntityContext());
-#endif
-
-        var player = InteropPlayer.tryGetFromEntity(context, false);
-        return player is null ? null : new BedrockPlayerView(player, actor.getNameTag());
-    }
+    /// <remarks>
+    /// The shim only hands out an entity for player origins, so the pointer is a player already.
+    /// That avoids <c>Actor::getEntityContext</c>, which the frozen 1.21.3 surface leaves
+    /// unprojected, and the entity-context lookup it would need.
+    /// </remarks>
+    private static IPlayerView? ResolvePlayer(nint actorHandle) =>
+        new BedrockPlayerView(InteropPlayer.Borrow(actorHandle), InteropActor.Borrow(actorHandle).getNameTag());
 }

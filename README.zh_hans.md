@@ -15,6 +15,7 @@
 | `Hosihikari.Extension.UI`               | UI 能力（表单）                         | 0.2.0                          |
 | `Hosihikari.Extension.UI.Endstone`      | Endstone 表单适配器                     | 跟随 Endstone Idiomatic 版本   |
 | `Hosihikari.Extension.UI.LeviLamina`    | LeviLamina 表单适配器与组件             | 26.60.12-r0                    |
+| `Hosihikari.Extension.UI.Bedrock`       | 自持态 Bedrock 表单适配器与组件         | 1.21.3-r0                      |
 | `Hosihikari.Carrier.LeviLamina`         | LeviLamina 载体组件（服务端线程上下文） | 26.60.8-r0                     |
 | `Hosihikari.Carrier.Endstone`           | Endstone 载体组件与宿主句柄契约         | 0.11.16-r0                     |
 | `Hosihikari.Extension.Async`            | Async 能力（服务端线程调度）            | 0.1.0                          |

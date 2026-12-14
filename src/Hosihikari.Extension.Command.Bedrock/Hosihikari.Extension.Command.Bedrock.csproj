@@ -47,14 +47,9 @@
     <InternalsVisibleTo Include="Hosihikari.Extension.Tests" />
   </ItemGroup>
 
-  <!-- The v1.26 surface projects Actor::getEntityContext as two overloads with hash suffixes; the
-       frozen 1.21.3 surface (the self-hosted payload) still projects the single throwing member.
-       Detect which surface is referenced and compile the matching call. -->
-  <PropertyGroup>
-    <_BedrockActorGenerated Condition="'$(BedrockInteropProjectPath)' != ''">$([System.IO.Path]::GetDirectoryName('$(BedrockInteropProjectPath)'))/Generated/Actor_6be43175.g.cs</_BedrockActorGenerated>
-    <_BedrockActorGenerated Condition="'$(BedrockInteropProjectPath)' == ''">$(MSBuildThisFileDirectory)../../../Binding.Bedrock/src/Hosihikari.Binding.Bedrock.Interop/Generated/Actor_6be43175.g.cs</_BedrockActorGenerated>
-    <DefineConstants Condition="$([System.IO.File]::Exists('$(_BedrockActorGenerated)')) AND $([System.IO.File]::ReadAllText('$(_BedrockActorGenerated)').Contains('getEntityContext_c5680340'))">$(DefineConstants);BEDROCK_ENTITY_CONTEXT_SUFFIXED</DefineConstants>
-  </PropertyGroup>
+  <!-- The shim filters origins to the Player type and hands back the player actor, so the adapter
+       borrows it directly instead of going through Actor::getEntityContext (unprojected on the
+       frozen 1.21.3 surface). -->
 
   <ItemGroup>
     <None Include="../../README.md" Pack="true" PackagePath="/" />
