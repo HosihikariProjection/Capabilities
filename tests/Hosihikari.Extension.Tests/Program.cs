@@ -836,6 +836,109 @@ Check(
     )
 );
 
+// Bedrock async: the tick attaches, work drains once the fake tick fires, the context installs on
+// that first tick, RunAsync faults through, and stopping refuses new work and faults pending.
+{
+    var bridge = new FakeAsyncBridge();
+    var logs = new List<string>();
+    var bedrockAsync = new Hosihikari.Extension.Async.Bedrock.BedrockAsyncService(bridge, logs.Add);
+    Check("bedrock async is unavailable before start", !bedrockAsync.IsAvailable);
+    Check(
+        "bedrock async refuses Post before start",
+        Throws<CarrierCapabilityUnavailableException>(() => bedrockAsync.Post(() => { }))
+    );
+    bedrockAsync.Start();
+    Check("bedrock async attaches the tick", bridge.AttachCount == 1 && bridge.Callback != 0);
+    Check("bedrock async is available after start", bedrockAsync.IsAvailable);
+    var ranCount = 0;
+    bedrockAsync.Post(() => ranCount++);
+    bridge.Fire();
+    Check("the tick drains posted work", ranCount == 1);
+    Check("the first tick installs the context", bedrockAsync.HasSynchronizationContext);
+    var completed = false;
+    var task = bedrockAsync.RunAsync(() => completed = true);
+    bridge.Fire();
+    Check("RunAsync completes on the tick", completed && task.IsCompletedSuccessfully);
+    var faulted = bedrockAsync.RunAsync(() => throw new InvalidOperationException("boom"));
+    bridge.Fire();
+    Check(
+        "RunAsync faults with the work's exception",
+        faulted.IsFaulted && faulted.Exception!.InnerException is InvalidOperationException { Message: "boom" }
+    );
+    var hanging = bedrockAsync.RunAsync(() => { });
+    bedrockAsync.Stop();
+    Check("stopping detaches the tick", bridge.DetachCount == 1);
+    Check("bedrock async is unavailable after stop", !bedrockAsync.IsAvailable);
+    Check(
+        "stopping faults a pending task",
+        Throws<CarrierCapabilityUnavailableException>(() => hanging.GetAwaiter().GetResult())
+    );
+    Check(
+        "bedrock async refuses Post after stop",
+        Throws<CarrierCapabilityUnavailableException>(() => bedrockAsync.Post(() => { }))
+    );
+
+    var failed = new FakeAsyncBridge { AttachResult = 7, LastErrorText = "no tick" };
+    var failedService = new Hosihikari.Extension.Async.Bedrock.BedrockAsyncService(failed, logs.Add);
+    Check(
+        "a failed tick attach surfaces the shim error",
+        Throws<InvalidOperationException>(failedService.Start)
+    );
+    Check("a failed tick attach leaves it unavailable", !failedService.IsAvailable);
+
+    var capped = new FakeAsyncBridge();
+    var cappedService = new Hosihikari.Extension.Async.Bedrock.BedrockAsyncService(capped, logs.Add);
+    cappedService.Start();
+    var drained = 0;
+    for (var index = 0; index < 200; ++index)
+    {
+        cappedService.Post(() => drained++);
+    }
+    capped.Fire();
+    Check("one tick drains at most the cap", drained == 128);
+    capped.Fire();
+    Check("the next tick continues the queue", drained == 200);
+    cappedService.Stop();
+}
+
+// Bedrock hook: prepare stores the original, commit activates, and disposal unhooks once.
+{
+    var bridge = new FakeHookBridge { Original = 0x3000, Handle = 0x10 };
+    var service = new Hosihikari.Extension.Hook.Bedrock.BedrockHookService(bridge);
+    var bedrockHook = service.Attach(0x1000, 0x2000, HookPriority.High, suspendThreads: false);
+    Check(
+        "the hook adapter prepares and commits",
+        bridge.Calls == "prepare(1000,2000,100,0),commit(10)"
+    );
+    Check("the hook adapter forwards the original", bedrockHook.Original == 0x3000);
+    Check("the hook adapter forwards the target and detour", bedrockHook.Target == 0x1000 && bedrockHook.Detour == 0x2000);
+    Check("the hook adapter reports installed", bedrockHook.IsInstalled);
+    bedrockHook.Dispose();
+    bedrockHook.Dispose();
+    Check("disposal unhooks exactly once", bridge.Calls.EndsWith(",unhook(10,0)", StringComparison.Ordinal) && !bedrockHook.IsInstalled);
+
+    var refusing = new FakeHookBridge { PrepareResult = 4, LastErrorText = "not relocatable" };
+    var refusingService = new Hosihikari.Extension.Hook.Bedrock.BedrockHookService(refusing);
+    Check(
+        "a refused prepare surfaces the shim error",
+        Throws<InvalidOperationException>(() => refusingService.Attach(0x1000, 0x2000))
+    );
+    Check("a refused prepare never commits", refusing.CommitCount == 0);
+
+    var commitless = new FakeHookBridge { CommitResult = 5, Handle = 0x20 };
+    var commitlessService = new Hosihikari.Extension.Hook.Bedrock.BedrockHookService(commitless);
+    Check(
+        "a failed commit surfaces the shim error",
+        Throws<InvalidOperationException>(() => commitlessService.Attach(0x1000, 0x2000))
+    );
+    Check("a failed commit rolls the node back", commitless.Calls.EndsWith(",unhook(20,1)", StringComparison.Ordinal));
+
+    Check(
+        "the hook adapter refuses a zero target",
+        Throws<ArgumentOutOfRangeException>(() => service.Attach(0, 0x2000))
+    );
+}
+
 _ = first;
 _ = second;
 _ = foreign;
@@ -906,6 +1009,90 @@ sealed class FakeHookService : IHookService
         SuspendThreads = suspendThreads;
         return new FakeHook(target);
     }
+}
+
+unsafe class FakeAsyncBridge : Hosihikari.Extension.Async.Bedrock.IBedrockAsyncBridge
+{
+    public int AttachCount { get; private set; }
+
+    public int DetachCount { get; private set; }
+
+    public int AttachResult { get; init; }
+
+    public string? LastErrorText { get; init; }
+
+    public nint Callback { get; private set; }
+
+    private nint _user;
+
+    public bool IsAvailable { get; private set; } = true;
+
+    public int AttachTick(nint callback, nint userData)
+    {
+        AttachCount++;
+        Callback = callback;
+        _user = userData;
+        return AttachResult;
+    }
+
+    public void DetachTick()
+    {
+        DetachCount++;
+        IsAvailable = false;
+    }
+
+    public nint TickAddress() => 0x5000;
+
+    public string? LastError() => LastErrorText;
+
+    public void Fire()
+    {
+        ((delegate* unmanaged[Cdecl]<nint, void>)Callback)(_user);
+    }
+}
+
+sealed class FakeHookBridge : Hosihikari.Extension.Hook.Bedrock.IBedrockHookBridge
+{
+    public string Calls { get; private set; } = "";
+
+    public int PrepareResult { get; init; }
+
+    public int CommitResult { get; init; }
+
+    public int UnhookResult { get; init; }
+
+    public string? LastErrorText { get; init; }
+
+    public nint Original { get; init; }
+
+    public nint Handle { get; init; }
+
+    public int CommitCount { get; private set; }
+
+    public int Prepare(nint target, nint detour, int priority, int suspendThreads, out nint handle, out nint original)
+    {
+        Calls += (Calls.Length > 0 ? "," : "") + $"prepare({target:x},{detour:x},{priority},{suspendThreads})";
+        handle = Handle;
+        original = Original;
+        return PrepareResult;
+    }
+
+    public int Commit(nint handle)
+    {
+        CommitCount++;
+        Calls += (Calls.Length > 0 ? "," : "") + $"commit({handle:x})";
+        return CommitResult;
+    }
+
+    public int Unhook(nint handle, int suspendThreads)
+    {
+        Calls += (Calls.Length > 0 ? "," : "") + $"unhook({handle:x},{suspendThreads})";
+        return UnhookResult;
+    }
+
+    public string? LastError() => LastErrorText;
+
+    public nint ModuleBase() => 0x5000;
 }
 
 sealed class FakeHook(nint target) : IHook

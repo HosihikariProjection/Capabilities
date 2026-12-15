@@ -15,6 +15,7 @@ above them (Design ADR-0028).
 | `Hosihikari.Extension.Event.LeviLamina` | LeviLamina adapter and component                         | 26.60.8-r0                               |
 | `Hosihikari.Extension.Hook`             | Hook capability (Paper-style runtime hooking)            | 0.1.0                                    |
 | `Hosihikari.Extension.Hook.LeviLamina`  | LeviLamina hook adapter                                  | follows the LeviLamina Idiomatic version |
+| `Hosihikari.Extension.Hook.Bedrock`     | Self-hosted Bedrock hook adapter and component           | 1.21.3-r0                                |
 | `Hosihikari.Extension.UI`               | UI capability (forms)                                    | 0.2.0                                    |
 | `Hosihikari.Extension.UI.Endstone`      | Endstone form adapter                                    | follows the Endstone Idiomatic version   |
 | `Hosihikari.Extension.UI.LeviLamina`    | LeviLamina form adapter and component                    | 26.60.12-r0                              |
@@ -24,6 +25,7 @@ above them (Design ADR-0028).
 | `Hosihikari.Extension.Async`            | Async capability (server-thread scheduling)              | 0.1.0                                    |
 | `Hosihikari.Extension.Async.LeviLamina` | LeviLamina async adapter                                 | 26.60.8-r0                               |
 | `Hosihikari.Extension.Async.Endstone`   | Endstone async adapter and component                     | follows the Endstone Idiomatic version   |
+| `Hosihikari.Extension.Async.Bedrock`    | Self-hosted Bedrock async adapter and component          | 1.21.3-r0                                |
 | `Hosihikari.Extension.Command`          | Command capability (registration and dispatch)           | 0.1.0                                    |
 | `Hosihikari.Extension.Command.LeviLamina` | LeviLamina command adapter and component               | 26.60.12-r0                              |
 | `Hosihikari.Extension.Command.Bedrock`  | Self-hosted Bedrock command adapter and component        | 1.21.3-r0                                |

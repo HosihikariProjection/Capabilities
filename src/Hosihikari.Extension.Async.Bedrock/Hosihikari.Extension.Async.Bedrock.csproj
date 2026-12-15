@@ -1,0 +1,68 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <PackageId>Hosihikari.Extension.Async.Bedrock</PackageId>
+    <Version>1.21.3-r0</Version>
+    <Authors>Hosihikari</Authors>
+    <Description>Self-hosted Bedrock async adapter and carrier component for the async capability.</Description>
+    <PackageLicenseExpression>LGPL-3.0-or-later</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/HosihikariProjection/Capabilities</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>minecraft;bedrock;bds;hosihikari;extension;async;bedrock-binding</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Hosihikari.Extension.Async/Hosihikari.Extension.Async.csproj" />
+    <ProjectReference Include="../Hosihikari.Carrier/Hosihikari.Carrier.csproj" />
+    <ProjectReference
+      Include="$(PluginAbstractionsProjectPath)"
+      Condition="'$(PluginAbstractionsProjectPath)' != ''"
+    />
+    <ProjectReference
+      Include="../../../../Framework/Plugin.Abstractions/src/Hosihikari.Plugin.Abstractions.csproj"
+      Condition="'$(PluginAbstractionsProjectPath)' == ''"
+    />
+    <ProjectReference
+      Include="$(BedrockInteropProjectPath)"
+      Condition="'$(BedrockInteropProjectPath)' != ''"
+    />
+    <ProjectReference
+      Include="../../../Binding.Bedrock/src/Hosihikari.Binding.Bedrock.Interop/Hosihikari.Binding.Bedrock.Interop.csproj"
+      Condition="'$(BedrockInteropProjectPath)' == ''"
+    />
+    <ProjectReference
+      Include="$(AbiProjectPath)"
+      Condition="'$(AbiProjectPath)' != ''"
+    />
+    <ProjectReference
+      Include="../../../Binding.Abi/src/Hosihikari.Binding.Abi/Hosihikari.Binding.Abi.csproj"
+      Condition="'$(AbiProjectPath)' == ''"
+    />
+    <!-- 基础 idiomatic 层（ServerSynchronizationContext / IServerExecutor），不是 1.26.60 线的 Bedrock 包装。 -->
+    <ProjectReference
+      Include="$(IdiomaticProjectPath)"
+      Condition="'$(IdiomaticProjectPath)' != ''"
+    />
+    <ProjectReference
+      Include="../../../Binding.Idiomatic/src/Hosihikari.Binding/Hosihikari.Binding.csproj"
+      Condition="'$(IdiomaticProjectPath)' == ''"
+    />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Hosihikari.Extension.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>
