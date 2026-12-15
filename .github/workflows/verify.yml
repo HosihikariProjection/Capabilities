@@ -76,7 +76,7 @@ jobs:
           -p:AbiProjectPath=${{ github.workspace }}/Binding.Abi/src/Hosihikari.Binding.Abi/Hosihikari.Binding.Abi.csproj
           -p:EndstoneInteropProjectPath=${{ github.workspace }}/Binding.Endstone/src/Hosihikari.Binding.Endstone.Interop/Hosihikari.Binding.Endstone.Interop.csproj
           -p:LeviLaminaInteropProjectPath=${{ github.workspace }}/Binding.LeviLamina/src/Hosihikari.Binding.LeviLamina.Interop/Hosihikari.Binding.LeviLamina.Interop.csproj
-          -p:BedrockIdiomaticProjectPath=${{ github.workspace }}/Binding.Idiomatic/src/Hosihikari.Binding.Bedrock/Hosihikari.Binding.Bedrock.csproj
+          -p:IdiomaticProjectPath=${{ github.workspace }}/Binding.Idiomatic/src/Hosihikari.Binding/Hosihikari.Binding.csproj
           -p:BedrockInteropProjectPath=${{ github.workspace }}/Binding.Bedrock/src/Hosihikari.Binding.Bedrock.Interop/Hosihikari.Binding.Bedrock.Interop.csproj
 
       # Same reference properties as the build: the test project now pulls the Bedrock adapter,
@@ -90,5 +90,5 @@ jobs:
           -p:AbiProjectPath=${{ github.workspace }}/Binding.Abi/src/Hosihikari.Binding.Abi/Hosihikari.Binding.Abi.csproj
           -p:EndstoneInteropProjectPath=${{ github.workspace }}/Binding.Endstone/src/Hosihikari.Binding.Endstone.Interop/Hosihikari.Binding.Endstone.Interop.csproj
           -p:LeviLaminaInteropProjectPath=${{ github.workspace }}/Binding.LeviLamina/src/Hosihikari.Binding.LeviLamina.Interop/Hosihikari.Binding.LeviLamina.Interop.csproj
-          -p:BedrockIdiomaticProjectPath=${{ github.workspace }}/Binding.Idiomatic/src/Hosihikari.Binding.Bedrock/Hosihikari.Binding.Bedrock.csproj
+          -p:IdiomaticProjectPath=${{ github.workspace }}/Binding.Idiomatic/src/Hosihikari.Binding/Hosihikari.Binding.csproj
           -p:BedrockInteropProjectPath=${{ github.workspace }}/Binding.Bedrock/src/Hosihikari.Binding.Bedrock.Interop/Hosihikari.Binding.Bedrock.Interop.csproj

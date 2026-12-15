@@ -47,13 +47,14 @@
       Include="../../../Binding.Abi/src/Hosihikari.Binding.Abi/Hosihikari.Binding.Abi.csproj"
       Condition="'$(AbiProjectPath)' == ''"
     />
+    <!-- 基础 idiomatic 层（ServerSynchronizationContext / IServerExecutor），不是 1.26.60 线的 Bedrock 包装。 -->
     <ProjectReference
-      Include="$(BedrockIdiomaticProjectPath)"
-      Condition="'$(BedrockIdiomaticProjectPath)' != ''"
+      Include="$(IdiomaticProjectPath)"
+      Condition="'$(IdiomaticProjectPath)' != ''"
     />
     <ProjectReference
       Include="../../../Binding.Idiomatic/src/Hosihikari.Binding/Hosihikari.Binding.csproj"
-      Condition="'$(BedrockIdiomaticProjectPath)' == ''"
+      Condition="'$(IdiomaticProjectPath)' == ''"
     />
   </ItemGroup>
 
