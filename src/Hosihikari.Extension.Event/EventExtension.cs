@@ -21,4 +21,7 @@ public static class EventExtension
 
     /// <summary>Called by the carrier publisher after its listeners are attached.</summary>
     public static void MarkAvailable() => IsAvailable = true;
+
+    /// <summary>Clears the flag; only the test process uses this between adapter scenarios.</summary>
+    internal static void ResetAvailability() => IsAvailable = false;
 }
