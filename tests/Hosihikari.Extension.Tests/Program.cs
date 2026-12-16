@@ -1,11 +1,13 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Hosihikari;
 using Hosihikari.Extension.Abstractions;
 using Hosihikari.Extension.Async;
 using Hosihikari.Extension.Command;
 using Hosihikari.Extension.Command.Bedrock;
 using Hosihikari.Extension.Command.Endstone;
 using Hosihikari.Extension.Event;
+using Hosihikari.Extension.Event.Bedrock;
 using Hosihikari.Extension.Hook;
 using Hosihikari.Extension.UI;
 using Hosihikari.Extension.UI.Bedrock;
@@ -939,6 +941,213 @@ Check(
     );
 }
 
+// Bedrock event: attach marks available, join/leave publish views, chat cancel/rewrite decisions
+// are written back, oversized rewrites fall back to allow, subscriber errors stay isolated, and
+// stop detaches and ignores late callbacks.
+{
+    EventExtension.ResetAvailability();
+    var eventBridge = new FakeEventBridge();
+    var eventBus = new FakeEventBus();
+    var eventLogs = new List<string>();
+    var bedrockEvent = new BedrockEventService(eventBridge, eventBus, eventLogs.Add);
+    Check("bedrock event is unavailable before start", !EventExtension.IsAvailable);
+    bedrockEvent.Start();
+    Check("bedrock event attaches once", eventBridge.AttachCount == 1 && eventBridge.Sink is not null);
+    Check("bedrock event marks the capability available", EventExtension.IsAvailable);
+
+    eventBridge.Emit(
+        new BedrockEvent
+        {
+            Kind = BedrockEventKind.Join,
+            Player = 0x5000,
+            Name = "Alex",
+            Xuid = "12345",
+        }
+    );
+    Check("join publishes a join event", eventBus.Published.OfType<PlayerJoinEvent>().Count() == 1);
+    var joinView = eventBus.Published.OfType<PlayerJoinEvent>().Last().Player;
+    Check("the join view carries name and xuid", joinView.Name == "Alex" && joinView.Xuid == "12345");
+    Check(
+        "the join view borrows the player",
+        joinView.NativeView is InteropPlayer joined && joined.Handle == 0x5000
+    );
+
+    eventBridge.Emit(
+        new BedrockEvent
+        {
+            Kind = BedrockEventKind.Leave,
+            Player = 0x5000,
+            Name = "Alex",
+            Xuid = "12345",
+        }
+    );
+    var leaveView = eventBus.Published.OfType<PlayerLeaveEvent>().Last().Player;
+    Check("leave publishes a leave event", leaveView.Name == "Alex" && leaveView.Xuid == "12345");
+
+    PlayerChatEvent? seenChat = null;
+    eventBus.Subscribe<PlayerChatEvent>(contract => seenChat = contract);
+    var chatEvent = new BedrockEvent
+    {
+        Kind = BedrockEventKind.Chat,
+        Player = 0x5000,
+        Name = "Alex",
+        Xuid = "1",
+        Message = "hello",
+        RewriteCapacity = 64,
+    };
+    eventBridge.Emit(chatEvent);
+    Check(
+        "chat publishes the message",
+        seenChat is { Message: "hello" } && seenChat.Player.Name == "Alex"
+    );
+    Check("chat passes through by default", !chatEvent.Cancelled && chatEvent.RewrittenMessage is null);
+
+    using (eventBus.Subscribe<PlayerChatEvent>(contract => contract.Cancel()))
+    {
+        chatEvent = new BedrockEvent
+        {
+            Kind = BedrockEventKind.Chat,
+            Player = 0x5000,
+            Name = "Alex",
+            Xuid = "1",
+            Message = "hello",
+            RewriteCapacity = 64,
+        };
+        eventBridge.Emit(chatEvent);
+        Check(
+            "a cancelled chat is written back",
+            chatEvent.Cancelled && chatEvent.RewrittenMessage is null
+        );
+    }
+
+    using (eventBus.Subscribe<PlayerChatEvent>(contract => contract.Message = "edited"))
+    {
+        chatEvent = new BedrockEvent
+        {
+            Kind = BedrockEventKind.Chat,
+            Player = 0x5000,
+            Name = "Alex",
+            Xuid = "1",
+            Message = "hello",
+            RewriteCapacity = 64,
+        };
+        eventBridge.Emit(chatEvent);
+        Check(
+            "a rewritten chat is written back",
+            !chatEvent.Cancelled && chatEvent.RewrittenMessage == "edited"
+        );
+    }
+
+    using (eventBus.Subscribe<PlayerChatEvent>(contract => contract.Message = new string('x', 8)))
+    {
+        chatEvent = new BedrockEvent
+        {
+            Kind = BedrockEventKind.Chat,
+            Player = 0x5000,
+            Name = "Alex",
+            Xuid = "1",
+            Message = "hello",
+            RewriteCapacity = 4,
+        };
+        eventBridge.Emit(chatEvent);
+        Check(
+            "an oversized rewrite falls back to allow",
+            !chatEvent.Cancelled && chatEvent.RewrittenMessage is null
+        );
+        Check("an oversized rewrite is reported", eventLogs.Any(line => line.Contains("refused")));
+    }
+
+    using (eventBus.Subscribe<PlayerChatEvent>(contract => contract.Message = "éé"))
+    {
+        chatEvent = new BedrockEvent
+        {
+            Kind = BedrockEventKind.Chat,
+            Player = 0x5000,
+            Name = "Alex",
+            Xuid = "1",
+            Message = "hello",
+            RewriteCapacity = 3,
+        };
+        eventBridge.Emit(chatEvent);
+        Check(
+            "the rewrite cap is measured in UTF-8 bytes",
+            !chatEvent.Cancelled && chatEvent.RewrittenMessage is null
+        );
+    }
+
+    // A throwing subscriber does not stop the others (the bus contract isolates handlers).
+    var joinedAfterThrow = 0;
+    var throwingJoin = eventBus.Subscribe<PlayerJoinEvent>(_ =>
+        throw new InvalidOperationException("boom")
+    );
+    var countingJoin = eventBus.Subscribe<PlayerJoinEvent>(_ => joinedAfterThrow++);
+    eventBridge.Emit(
+        new BedrockEvent
+        {
+            Kind = BedrockEventKind.Join,
+            Player = 0x5000,
+            Name = "Alex",
+            Xuid = "1",
+        }
+    );
+    Check(
+        "a throwing subscriber does not stop the rest",
+        joinedAfterThrow == 1 && eventBus.Errors.Contains("boom")
+    );
+    throwingJoin.Dispose();
+    countingJoin.Dispose();
+
+    // Stop detaches once and late callbacks are ignored.
+    var stoppedSink = eventBridge.LastSink;
+    bedrockEvent.Stop();
+    bedrockEvent.Stop();
+    Check(
+        "stopping detaches the event hooks once",
+        eventBridge.DetachCount == 1 && eventBridge.Sink is null
+    );
+    var publishedBefore = eventBus.Published.Count;
+    eventBridge.Emit(
+        new BedrockEvent
+        {
+            Kind = BedrockEventKind.Join,
+            Player = 0x5000,
+            Name = "Alex",
+            Xuid = "1",
+        }
+    );
+    stoppedSink!(
+        new BedrockEvent
+        {
+            Kind = BedrockEventKind.Join,
+            Player = 0x5000,
+            Name = "Alex",
+            Xuid = "1",
+        }
+    );
+    Check("a callback after stop is ignored", eventBus.Published.Count == publishedBefore);
+
+    // A failed attach leaves the capability unavailable.
+    EventExtension.ResetAvailability();
+    Check("the availability seam clears the flag", !EventExtension.IsAvailable);
+    var refusingEventBridge = new FakeEventBridge { AttachResult = -1, LastErrorText = "hook refused" };
+    var refusingEvent = new BedrockEventService(refusingEventBridge, eventBus, eventLogs.Add);
+    var refusedMessage = string.Empty;
+    try
+    {
+        refusingEvent.Start();
+    }
+    catch (InvalidOperationException exception)
+    {
+        refusedMessage = exception.Message;
+    }
+
+    Check(
+        "a failed event attach surfaces the shim error",
+        refusedMessage.Contains("hook refused", StringComparison.Ordinal)
+    );
+    Check("a failed event attach leaves the capability unavailable", !EventExtension.IsAvailable);
+}
+
 _ = first;
 _ = second;
 _ = foreign;
@@ -953,6 +1162,94 @@ sealed class FakePlayer : IPlayerView
     public string Xuid => "";
 
     public object? NativeView { get; set; }
+}
+
+sealed class FakeEventBridge : IBedrockEventBridge
+{
+    public int AttachResult { get; init; }
+
+    public string? LastErrorText { get; init; }
+
+    public int AttachCount { get; private set; }
+
+    public int DetachCount { get; private set; }
+
+    public Action<BedrockEvent>? Sink { get; private set; }
+
+    public Action<BedrockEvent>? LastSink { get; private set; }
+
+    public int Attach(Action<BedrockEvent> sink)
+    {
+        AttachCount++;
+        LastSink = sink;
+        if (AttachResult == 0)
+        {
+            Sink = sink;
+        }
+
+        return AttachResult;
+    }
+
+    public void Detach()
+    {
+        DetachCount++;
+        Sink = null;
+    }
+
+    public string? LastError() => LastErrorText;
+
+    public void Emit(BedrockEvent source) => Sink?.Invoke(source);
+}
+
+sealed class FakeEventBus : IEventBus
+{
+    private readonly List<(Type Type, Action<object?> Handler)> _handlers = [];
+
+    public List<object> Published { get; } = [];
+
+    public List<string> Errors { get; } = [];
+
+    public IDisposable Subscribe<TEvent>(
+        Action<TEvent> handler,
+        EventPriority priority = EventPriority.Normal
+    )
+    {
+        var entry = (
+            typeof(TEvent),
+            (Action<object?>)(value => handler((TEvent)value!))
+        );
+        _handlers.Add(entry);
+        return new Registration(this, entry);
+    }
+
+    public void Publish<TEvent>(TEvent @event)
+    {
+        Published.Add(@event!);
+        foreach (var (type, handler) in _handlers.ToArray())
+        {
+            if (type != typeof(TEvent))
+            {
+                continue;
+            }
+
+            try
+            {
+                handler(@event);
+            }
+            catch (Exception exception)
+            {
+                Errors.Add(exception.Message);
+            }
+        }
+    }
+
+    private sealed class Registration(
+        FakeEventBus owner,
+        (Type Type, Action<object?> Handler) entry
+    ) : IDisposable
+    {
+        public void Dispose() => owner._handlers.Remove(entry);
+    }
 }
 
 sealed class FakeAsyncService : IAsyncService

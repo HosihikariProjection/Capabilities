@@ -13,6 +13,7 @@ above them (Design ADR-0028).
 | `Hosihikari.Extension.Event`            | Event catalog and the event extension                    | 0.1.0                                    |
 | `Hosihikari.Extension.Event.Endstone`   | Endstone adapter                                         | follows the Endstone Idiomatic version   |
 | `Hosihikari.Extension.Event.LeviLamina` | LeviLamina adapter and component                         | 26.60.8-r0                               |
+| `Hosihikari.Extension.Event.Bedrock`    | Self-hosted Bedrock event adapter and component          | 1.21.3-r0                                |
 | `Hosihikari.Extension.Hook`             | Hook capability (Paper-style runtime hooking)            | 0.1.0                                    |
 | `Hosihikari.Extension.Hook.LeviLamina`  | LeviLamina hook adapter                                  | follows the LeviLamina Idiomatic version |
 | `Hosihikari.Extension.Hook.Bedrock`     | Self-hosted Bedrock hook adapter and component           | 1.21.3-r0                                |

@@ -30,6 +30,10 @@
          name and xuid. A rewrite reaches only its sender — the carrier re-issues the original
          packet, so the adapter suppresses it and re-sends. -->
     <Project Path="src/Hosihikari.Extension.Event.LeviLamina/Hosihikari.Extension.Event.LeviLamina.csproj" />
+    <!-- Self-hosted: three hooks on ServerNetworkHandler surface join, leave and player chat;
+         events dispatch synchronously on the server thread inside the vanilla handler. Chat
+         cancel skips the vanilla broadcast and rewrite swaps the message for all recipients. -->
+    <Project Path="src/Hosihikari.Extension.Event.Bedrock/Hosihikari.Extension.Event.Bedrock.csproj" />
     <Project Path="src/Hosihikari.Extension.Command/Hosihikari.Extension.Command.csproj" />
     <!-- Console, real-player and non-player actor origins are all verified end to end. Player
          identity goes through Actor.TryAsPlayer (the BDS entity classes carry no RTTI, so a
