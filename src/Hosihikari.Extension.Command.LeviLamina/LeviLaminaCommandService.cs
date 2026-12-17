@@ -48,6 +48,7 @@ internal sealed unsafe class LeviLaminaCommandService : ICommandService
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(handler);
         definition.Validate();
+        definition = Snapshot(definition);
 
         var registrar =
             InteropCommandRegistrar.getServerInstance()
@@ -76,34 +77,62 @@ internal sealed unsafe class LeviLaminaCommandService : ICommandService
         }
 
         var registration = new Registration(this, definition, handler);
-        overload.execute(
-            (nint)(delegate* unmanaged<nint, nint, nint, nint, void>)&Trampoline.Invoke,
-            GCHandle.ToIntPtr(registration.Handle),
-            // No release callback: the handle is intentionally never freed (see the class
-            // remarks). A callback here would be managed code invoked at mod teardown, after the
-            // host may already have torn the runtime down.
-            0
-        );
+        try
+        {
+            overload.execute(
+                (nint)(delegate* unmanaged<nint, nint, nint, nint, void>)&Trampoline.Invoke,
+                GCHandle.ToIntPtr(registration.Handle),
+                // No release callback: the handle is intentionally never freed (see the class
+                // remarks). A callback here would be managed code invoked at mod teardown, after the
+                // host may already have torn the runtime down.
+                0
+            );
+        }
+        catch
+        {
+            registration.Dead = true;
+            registration.Handler = null;
+            throw;
+        }
 
+        if (_registrations.Remove(definition.Name, out var previous))
+        {
+            previous.Dead = true;
+            previous.Handler = null;
+        }
+
+        _registrations[definition.Name] = registration;
         _overloads[definition.Name] = overload;
         _levels[definition.Name] = definition.Permission;
         _scope.Track(registration);
         return registration;
     }
 
+    private readonly Dictionary<string, Registration> _registrations = new(StringComparer.Ordinal);
     private readonly Dictionary<string, InteropRuntimeOverload> _overloads = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CommandPermission> _levels = new(StringComparer.Ordinal);
 
     private CommandPermission? LevelOf(string name) =>
         _levels.TryGetValue(name, out var level) ? level : null;
 
-    internal void Forget(string name)
+    internal void Forget(string name, Registration registration)
     {
         // The overload is not disposed: the handle keeps what registration built, and the
         // registrar outlives every plugin, so dropping the managed reference is enough.
-        _overloads.Remove(name);
-        _levels.Remove(name);
+        if (_registrations.TryGetValue(name, out var current) && ReferenceEquals(current, registration))
+        {
+            _registrations.Remove(name);
+            _overloads.Remove(name);
+            _levels.Remove(name);
+        }
     }
+
+    // The native command keeps its registration for the process, so Registration outlives the
+    // plugin. Copy the arguments out of the caller's list: a collection expression can compile to
+    // a type synthesized in the caller's load context, and retaining that through the registration
+    // would pin the load context against unload. An array of the shared element type has no such owner.
+    private static CommandDefinition Snapshot(CommandDefinition definition) =>
+        definition with { Arguments = definition.Arguments.ToArray() };
 
     private static InteropKind KindOf(CommandArgumentKind kind) =>
         kind switch
@@ -144,14 +173,15 @@ internal sealed unsafe class LeviLaminaCommandService : ICommandService
 
         internal CommandDefinition Definition { get; }
 
-        internal Action<CommandContext> Handler { get; }
+        internal volatile Action<CommandContext>? Handler;
 
         public void Dispose()
         {
             // Never frees the handle: the native command outlives it (see the class remarks), so a
             // later dispatch must still be able to resolve this instance and answer the tombstone.
             Dead = true;
-            _service.Forget(Definition.Name);
+            Handler = null;
+            _service.Forget(Definition.Name, this);
         }
     }
 
@@ -169,7 +199,8 @@ internal sealed unsafe class LeviLaminaCommandService : ICommandService
             var nativeOutput = InteropCommandOutput.Borrow(output);
             var nativeCommand = InteropRuntimeCommand.Borrow(command);
 
-            if (registration.Dead)
+            var handler = registration.Handler;
+            if (registration.Dead || handler is null)
             {
                 // The command cannot be removed natively, so a disposed registration answers
                 // rather than dereferencing the freed handler.
@@ -188,7 +219,7 @@ internal sealed unsafe class LeviLaminaCommandService : ICommandService
 
             try
             {
-                registration.Handler(context);
+                handler(context);
             }
             catch (Exception exception)
             {

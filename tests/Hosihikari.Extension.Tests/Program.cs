@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Hosihikari;
@@ -563,6 +564,10 @@ Check("a player is refused an unregistered node", playerUnknown == false);
 Check("a player passes an Any command", playerRegistered == true);
 
 consoleRegistration.Dispose();
+Check(
+    "a disposed registration drops its handler",
+    ((BedrockCommandService.Registration)consoleRegistration).Handler is null
+);
 var errorsBefore = bedrockDirector.Errors.Count;
 Fire(bedrockDirector, consoleCall);
 Check("a disposed registration answers the tombstone", bedrockDirector.Errors[^1] == "probe: unregistered");
@@ -574,6 +579,71 @@ var foreign = bedrock.Register(new CommandDefinition("vanilla", "d"), _ => handl
 FireHandle(bedrockDirector, ((BedrockCommandService.Registration)foreign).Handle);
 Check("a foreign name tombstones", bedrockDirector.Errors[^1] == "vanilla: unregistered");
 Check("a foreign name is logged", bedrockLogs.Any(line => line.Contains("belongs to another")));
+Check(
+    "a failed registration drops its handler",
+    ((BedrockCommandService.Registration)foreign).Handler is null
+);
+
+bedrockDirector.ProbeResult = 0;
+var replaced = bedrock.Register(new CommandDefinition("repeat", "d"), _ => { });
+var replacement = bedrock.Register(new CommandDefinition("repeat", "d"), _ => { });
+Check(
+    "a duplicate registration drops the replaced handler",
+    ((BedrockCommandService.Registration)replaced).Handler is null
+);
+Check(
+    "a duplicate registration marks the replaced registration dead",
+    ((BedrockCommandService.Registration)replaced).Dead
+);
+Check(
+    "a duplicate registration keeps the new handler",
+    ((BedrockCommandService.Registration)replacement).Handler is not null
+);
+
+var callerArguments = new SyntheticArgumentList(
+    [new CommandArgument("name", CommandArgumentKind.String, false)]
+);
+var snapshotRegistration = bedrock.Register(
+    new CommandDefinition("snapshot", "d", CommandPermission.Any, callerArguments),
+    _ => { }
+);
+var retainedDefinition = ((BedrockCommandService.Registration)snapshotRegistration).Definition;
+Check(
+    "a registration copies the caller's argument list",
+    retainedDefinition.Arguments is CommandArgument[]
+);
+Check(
+    "the copied arguments are not the caller's list",
+    !ReferenceEquals(retainedDefinition.Arguments, callerArguments)
+);
+Check(
+    "the copied arguments keep their contents",
+    retainedDefinition.Arguments.Count == 1
+        && retainedDefinition.Arguments[0].Name == "name"
+        && !retainedDefinition.Arguments[0].Required
+);
+
+var releaseDirector = new FakeDirector();
+var releaseService = new BedrockCommandService(releaseDirector, _ => null, _ => { });
+releaseService.Attach();
+var queuedFirst = releaseService.Register(new CommandDefinition("queued", "d"), _ => { });
+var queuedSecond = releaseService.Register(new CommandDefinition("queued", "d"), _ => { });
+Check(
+    "a queued duplicate drops the replaced handler",
+    ((BedrockCommandService.Registration)queuedFirst).Handler is null
+);
+Check(
+    "the queued duplicate keeps its handler",
+    ((BedrockCommandService.Registration)queuedSecond).Handler is not null
+);
+releaseDirector.FireCapture(0x2000);
+var late = releaseService.Register(new CommandDefinition("late", "d"), _ => { });
+releaseService.Stop();
+Check(
+    "stop drops queued handlers",
+    ((BedrockCommandService.Registration)queuedSecond).Handler is null
+);
+Check("stop drops live handlers", ((BedrockCommandService.Registration)late).Handler is null);
 
 Check(
     "a required argument after an optional is rejected",
@@ -1830,4 +1900,16 @@ sealed class FakeFormTransport : IFormTransport
 
     public void Send(nint player, uint formId, string json) =>
         Sends.Add(new SendCall(player, formId, json));
+}
+
+sealed class SyntheticArgumentList(CommandArgument[] items) : IReadOnlyList<CommandArgument>
+{
+    public CommandArgument this[int index] => items[index];
+
+    public int Count => items.Length;
+
+    public IEnumerator<CommandArgument> GetEnumerator() =>
+        ((IEnumerable<CommandArgument>)items).GetEnumerator();
+
+    IEnumerator IEnumerable.GetEnumerator() => items.GetEnumerator();
 }

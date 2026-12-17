@@ -58,6 +58,7 @@ internal sealed class EndstoneCommandService : ICommandService
         ArgumentNullException.ThrowIfNull(handler);
         definition.Validate();
         ValidateArguments(definition);
+        definition = Snapshot(definition);
 
         var name = definition.Name.ToLowerInvariant();
         lock (_gate)
@@ -83,6 +84,7 @@ internal sealed class EndstoneCommandService : ICommandService
             catch
             {
                 registration.Dead = true;
+                registration.Handler = null;
                 throw;
             }
 
@@ -122,6 +124,7 @@ internal sealed class EndstoneCommandService : ICommandService
             if (previous is not null)
             {
                 previous.Dead = true;
+                previous.Handler = null;
             }
 
             pluginCommand.SetExecutor(registration.Executor);
@@ -133,6 +136,13 @@ internal sealed class EndstoneCommandService : ICommandService
             existing.Dispose();
         }
     }
+
+    // The native command keeps its executor for the process, so Registration outlives the plugin.
+    // Copy the arguments out of the caller's list: a collection expression can compile to a type
+    // synthesized in the caller's load context, and retaining that through the registration would
+    // pin the load context against unload. An array of the shared element type has no such owner.
+    private static CommandDefinition Snapshot(CommandDefinition definition) =>
+        definition with { Arguments = definition.Arguments.ToArray() };
 
     internal static void ValidateArguments(CommandDefinition definition)
     {
@@ -221,6 +231,7 @@ internal sealed class EndstoneCommandService : ICommandService
             foreach (var registration in _registrations.Values)
             {
                 registration.Dead = true;
+                registration.Handler = null;
             }
 
             _registrations.Clear();
@@ -229,7 +240,8 @@ internal sealed class EndstoneCommandService : ICommandService
 
     private void Dispatch(Registration registration, IdiomaticCommandSender sender, string[] args)
     {
-        if (registration.Dead)
+        var handler = registration.Handler;
+        if (registration.Dead || handler is null)
         {
             sender.SendMessage($"{registration.Name}: unregistered");
             return;
@@ -245,7 +257,7 @@ internal sealed class EndstoneCommandService : ICommandService
             (name, kind) => Read(declared, args, name, kind),
             sender.SendMessage
         );
-        registration.Handler(context);
+        handler(context);
     }
 
     private static object Read(
@@ -316,7 +328,7 @@ internal sealed class EndstoneCommandService : ICommandService
 
         public string Name { get; }
 
-        public Action<CommandContext> Handler { get; }
+        internal volatile Action<CommandContext>? Handler;
 
         public IdiomaticCommandExecutor Executor { get; }
 
@@ -325,6 +337,7 @@ internal sealed class EndstoneCommandService : ICommandService
         public void Dispose()
         {
             Dead = true;
+            Handler = null;
             _service.Forget(Name, this);
         }
     }
