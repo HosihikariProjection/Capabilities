@@ -115,7 +115,7 @@ internal sealed unsafe class LeviLaminaCommandService : ICommandService
     private CommandPermission? LevelOf(string name) =>
         _levels.TryGetValue(name, out var level) ? level : null;
 
-    internal void Forget(string name, Registration registration)
+    private void Forget(string name, Registration registration)
     {
         // The overload is not disposed: the handle keeps what registration built, and the
         // registrar outlives every plugin, so dropping the managed reference is enough.
