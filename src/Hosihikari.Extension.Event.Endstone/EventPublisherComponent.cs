@@ -7,10 +7,13 @@ using Microsoft.Extensions.Logging;
 using ContractBlockBreak = Hosihikari.Extension.Event.BlockBreakEvent;
 using ContractBlockPlace = Hosihikari.Extension.Event.BlockPlaceEvent;
 using ContractChat = Hosihikari.Extension.Event.PlayerChatEvent;
+using ContractInteract = Hosihikari.Extension.Event.PlayerInteractEvent;
+using ContractInteractAction = Hosihikari.Extension.Event.PlayerInteractAction;
 using ContractJoin = Hosihikari.Extension.Event.PlayerJoinEvent;
 using ContractLeave = Hosihikari.Extension.Event.PlayerLeaveEvent;
 using InteropPlugin = Hosihikari.Binding.Endstone.Interop.endstone.Plugin;
 using NativeEvent = Hosihikari.Binding.Endstone.Event;
+using NativeInteractAction = Hosihikari.Binding.Endstone.PlayerInteractAction;
 
 namespace Hosihikari.Extension.Event.Endstone;
 
@@ -102,6 +105,9 @@ public sealed class EventPublisherComponent : ICarrierComponent
             );
             _subscriptions.Add(
                 EventBus.Register(plugin, "BlockPlaceEvent", OnBlockPlace, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "PlayerInteractEvent", OnPlayerInteract, scope: scope)
             );
             EventExtension.MarkAvailable();
         }
@@ -206,6 +212,57 @@ public sealed class EventPublisherComponent : ICarrierComponent
             placeEvent.Cancel();
         }
     }
+
+    private void OnPlayerInteract(NativeEvent native)
+    {
+        var interact = native.AsPlayerInteract();
+        if (interact is not { Player: { } player })
+        {
+            return;
+        }
+
+        var action = MapAction(interact.Action);
+        ContractInteract contract;
+        if (interact.HasBlock && interact.Block is { } block)
+        {
+            using var data = block.Data;
+            contract = new ContractInteract(
+                new EndstonePlayerView(player),
+                action,
+                block.Dimension?.getName() ?? string.Empty,
+                block.X,
+                block.Y,
+                block.Z,
+                block.Type,
+                data?.BlockStates
+            );
+        }
+        else
+        {
+            var world = player.Interop.AsActor()?.getDimension()?.getName() ?? string.Empty;
+            contract = new ContractInteract(new EndstonePlayerView(player), action, world);
+        }
+
+        _bus?.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            interact.Cancel();
+        }
+    }
+
+    private static ContractInteractAction MapAction(NativeInteractAction action) =>
+        action switch
+        {
+            NativeInteractAction.LeftClickBlock => ContractInteractAction.LeftClickBlock,
+            NativeInteractAction.RightClickBlock => ContractInteractAction.RightClickBlock,
+            NativeInteractAction.LeftClickAir => ContractInteractAction.LeftClickAir,
+            NativeInteractAction.RightClickAir => ContractInteractAction.RightClickAir,
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(action),
+                action,
+                "Unknown interaction action."
+            ),
+        };
 }
 
 internal sealed class EndstonePlayerView(Player player) : IPlayerView
