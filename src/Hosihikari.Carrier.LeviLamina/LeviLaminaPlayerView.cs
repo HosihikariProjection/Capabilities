@@ -15,6 +15,7 @@ namespace Hosihikari.Carrier.LeviLamina;
 public sealed class LeviLaminaPlayerView : IPlayerView
 {
     private readonly object _native;
+    private readonly InteropPlayer? _player;
 
     public LeviLaminaPlayerView(InteropServerPlayer player)
         : this(player, player.AsPlayer())
@@ -29,6 +30,7 @@ public sealed class LeviLaminaPlayerView : IPlayerView
     private LeviLaminaPlayerView(object native, InteropPlayer? player)
     {
         _native = native;
+        _player = player;
         // Resolved once: these are shim calls, the view is read more than once per dispatch,
         // and the borrowed native object is only valid for the callback that produced it.
         Name = player?.getRealName() ?? "";
@@ -45,4 +47,18 @@ public sealed class LeviLaminaPlayerView : IPlayerView
 
     /// <inheritdoc/>
     public object NativeView => _native;
+
+    /// <inheritdoc/>
+    public void SendMessage(string message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        if (_player is null)
+        {
+            throw new InvalidOperationException(
+                "The player view has no native player to send a message to."
+            );
+        }
+
+        _player.sendMessage(message);
+    }
 }

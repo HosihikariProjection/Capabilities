@@ -16,4 +16,10 @@ internal sealed class BedrockPlayerView(InteropPlayer player, string name) : IPl
     public string Xuid { get; } = player.getXuid();
 
     public object NativeView => player;
+
+    public void SendMessage(string message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        player.sendMessage(message);
+    }
 }

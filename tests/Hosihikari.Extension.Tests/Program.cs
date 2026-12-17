@@ -2,6 +2,7 @@ using System.Collections;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Hosihikari;
+using Hosihikari.Binding;
 using Hosihikari.Extension.Abstractions;
 using Hosihikari.Extension.Async;
 using Hosihikari.Extension.Command;
@@ -13,6 +14,8 @@ using Hosihikari.Extension.Hook;
 using Hosihikari.Extension.Hook.Endstone;
 using Hosihikari.Extension.UI;
 using Hosihikari.Extension.UI.Bedrock;
+using EndstonePlayer = Hosihikari.Binding.Endstone.Player;
+using InteropEndstonePlayer = Hosihikari.Binding.Endstone.Interop.endstone.Player;
 using InteropPlayer = Hosihikari.Binding.Bedrock.Interop.Player;
 
 var failures = 0;
@@ -307,6 +310,60 @@ Check(
         )
     )
 );
+
+// Player views send plain chat lines: the default member keeps old implementers compiling and
+// fails loudly unless overridden, and the carrier views validate before touching native code.
+var messagingPlayer = new FakePlayer();
+IPlayerView messagingView = messagingPlayer;
+Check(
+    "a player view send rejects null",
+    Throws<ArgumentNullException>(() => messagingView.SendMessage(null!))
+);
+messagingView.SendMessage("hello");
+Check("a player view override receives the line", messagingPlayer.LastMessage == "hello");
+IPlayerView minimalView = new MinimalPlayerView();
+Check(
+    "the default send rejects null before refusing",
+    Throws<ArgumentNullException>(() => minimalView.SendMessage(null!))
+);
+Check(
+    "a view without an override refuses to send",
+    Throws<NotSupportedException>(() => minimalView.SendMessage("hello"))
+);
+
+var bedrockEventView = new Hosihikari.Extension.Event.Bedrock.BedrockPlayerView(
+    new BedrockEvent { Kind = BedrockEventKind.Join, Name = "Ghost", Xuid = "" }
+);
+Check(
+    "a Bedrock event view without a native player refuses to send",
+    Throws<InvalidOperationException>(() => bedrockEventView.SendMessage("hello"))
+);
+
+using (var messagingScope = new BindingScope { Identities = new IdentityRegistry() })
+{
+    var endstoneNative = EndstonePlayer.From(InteropEndstonePlayer.Borrow(0x6000), messagingScope);
+    IPlayerView[] endstoneViews =
+    [
+        new Hosihikari.Extension.Command.Endstone.EndstonePlayerView(endstoneNative),
+        new Hosihikari.Extension.Event.Endstone.EndstonePlayerView(endstoneNative),
+    ];
+    foreach (var endstoneView in endstoneViews)
+    {
+        Check(
+            "an Endstone view send rejects null",
+            Throws<ArgumentNullException>(() => endstoneView.SendMessage(null!))
+        );
+    }
+
+    endstoneNative.Dispose();
+    foreach (var endstoneView in endstoneViews)
+    {
+        Check(
+            "an Endstone view refuses to send through an invalidated player",
+            Throws<ObjectDisposedException>(() => endstoneView.SendMessage("hello"))
+        );
+    }
+}
 
 // The carrier marks the event capability available once its listeners are attached.
 EventExtension.MarkAvailable();
@@ -1470,6 +1527,23 @@ sealed class FakePlayer : IPlayerView
     public string Xuid => "";
 
     public object? NativeView { get; set; }
+
+    public string? LastMessage { get; private set; }
+
+    public void SendMessage(string message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        LastMessage = message;
+    }
+}
+
+sealed class MinimalPlayerView : IPlayerView
+{
+    public string Name => "Alex";
+
+    public string Xuid => "";
+
+    public object? NativeView => null;
 }
 
 sealed class FakeEventBridge : IBedrockEventBridge

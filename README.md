@@ -51,7 +51,9 @@ LeviLamina adapter wraps the loader's hook library; the Endstone and self-hosted
 use their shims' detour bridges. UI covers
 action forms with header/label/divider elements, message forms and modal forms on both deployed
 carriers, sent through an `IFormHandle` that updates only on LeviLamina; the self-hosted carrier
-would build form JSON over the packet surface. See
+would build form JSON over the packet surface. Player views also carry `SendMessage(string)` for
+a plain chat line across Endstone, LeviLamina and self-hosted Bedrock; it is a default member on
+`IPlayerView`, so existing custom views keep compiling and fail loudly unless overridden. See
 [docs/capability-matrix.md](docs/capability-matrix.md).
 
 `tests/Hosihikari.Extension.Tests` exercises the plugin-facing surface without an adapter,

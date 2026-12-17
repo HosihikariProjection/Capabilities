@@ -22,4 +22,21 @@ public interface IPlayerView
     /// carrier-specific; <see langword="null"/> when the adapter did not supply one.
     /// </summary>
     object? NativeView { get; }
+
+    /// <summary>Sends a plain chat line to the player.</summary>
+    /// <param name="message">The line to send.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="message"/> is <see langword="null"/>.</exception>
+    /// <exception cref="NotSupportedException">
+    /// The view does not implement player messages.
+    /// </exception>
+    /// <remarks>
+    /// The default member keeps existing implementers source- and binary-compatible; every
+    /// carrier-supplied view overrides it. A custom view that does not override fails loudly
+    /// instead of dropping the line.
+    /// </remarks>
+    void SendMessage(string message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        throw new NotSupportedException("The player view does not support sending messages.");
+    }
 }
