@@ -9,6 +9,7 @@ using Hosihikari.Extension.Command.Endstone;
 using Hosihikari.Extension.Event;
 using Hosihikari.Extension.Event.Bedrock;
 using Hosihikari.Extension.Hook;
+using Hosihikari.Extension.Hook.Endstone;
 using Hosihikari.Extension.UI;
 using Hosihikari.Extension.UI.Bedrock;
 using InteropPlayer = Hosihikari.Binding.Bedrock.Interop.Player;
@@ -941,6 +942,67 @@ Check(
     );
 }
 
+// Endstone hook: the same two-phase detour contract over the Endstone shim bridge.
+{
+    var bridge = new FakeEndstoneHookBridge { Original = 0x3000, Handle = 0x10 };
+    var service = new EndstoneHookService(bridge);
+    var endstoneHook = service.Attach(0x1000, 0x2000, HookPriority.High, suspendThreads: false);
+    Check(
+        "the Endstone hook adapter prepares and commits",
+        bridge.Calls == "prepare(1000,2000,100,0),commit(10)"
+    );
+    Check("the Endstone hook adapter forwards the original", endstoneHook.Original == 0x3000);
+    Check(
+        "the Endstone hook adapter forwards the target and detour",
+        endstoneHook.Target == 0x1000 && endstoneHook.Detour == 0x2000
+    );
+    Check("the Endstone hook adapter reports installed", endstoneHook.IsInstalled);
+    endstoneHook.Dispose();
+    endstoneHook.Dispose();
+    Check(
+        "Endstone hook disposal unhooks exactly once",
+        bridge.Calls.EndsWith(",unhook(10,0)", StringComparison.Ordinal) && !endstoneHook.IsInstalled
+    );
+
+    var refusing = new FakeEndstoneHookBridge { PrepareResult = 4, LastErrorText = "not relocatable" };
+    var refusingService = new EndstoneHookService(refusing);
+    Check(
+        "a refused Endstone prepare surfaces the shim error",
+        Throws<InvalidOperationException>(() => refusingService.Attach(0x1000, 0x2000))
+    );
+    Check("a refused Endstone prepare never commits", refusing.CommitCount == 0);
+
+    var commitless = new FakeEndstoneHookBridge { CommitResult = 5, Handle = 0x20 };
+    var commitlessService = new EndstoneHookService(commitless);
+    Check(
+        "a failed Endstone commit surfaces the shim error",
+        Throws<InvalidOperationException>(() => commitlessService.Attach(0x1000, 0x2000))
+    );
+    Check(
+        "a failed Endstone commit rolls the node back",
+        commitless.Calls.EndsWith(",unhook(20,1)", StringComparison.Ordinal)
+    );
+
+    Check(
+        "the Endstone hook adapter refuses a zero target",
+        Throws<ArgumentOutOfRangeException>(() => service.Attach(0, 0x2000))
+    );
+    Check(
+        "the Endstone hook adapter refuses a zero detour",
+        Throws<ArgumentOutOfRangeException>(() => service.Attach(0x1000, 0))
+    );
+
+    var stopBridge = new FakeEndstoneHookBridge { Original = 0x3000, Handle = 0x30 };
+    var stopService = new EndstoneHookService(stopBridge);
+    var firstStop = stopService.Attach(0x1000, 0x2000);
+    var secondStop = stopService.Attach(0x1001, 0x2001);
+    stopService.Stop();
+    Check(
+        "Endstone stop unhooks every installed hook",
+        !firstStop.IsInstalled && !secondStop.IsInstalled && stopBridge.UnhookCount == 2
+    );
+}
+
 // Bedrock event: attach marks available, join/leave publish views, chat cancel/rewrite decisions
 // are written back, oversized rewrites fall back to allow, subscriber errors stay isolated, and
 // stop detaches and ignores late callbacks.
@@ -1383,6 +1445,53 @@ sealed class FakeHookBridge : Hosihikari.Extension.Hook.Bedrock.IBedrockHookBrid
 
     public int Unhook(nint handle, int suspendThreads)
     {
+        Calls += (Calls.Length > 0 ? "," : "") + $"unhook({handle:x},{suspendThreads})";
+        return UnhookResult;
+    }
+
+    public string? LastError() => LastErrorText;
+
+    public nint ModuleBase() => 0x5000;
+}
+
+sealed class FakeEndstoneHookBridge : IEndstoneHookBridge
+{
+    public string Calls { get; private set; } = "";
+
+    public int PrepareResult { get; init; }
+
+    public int CommitResult { get; init; }
+
+    public int UnhookResult { get; init; }
+
+    public string? LastErrorText { get; init; }
+
+    public nint Original { get; init; }
+
+    public nint Handle { get; init; }
+
+    public int CommitCount { get; private set; }
+
+    public int UnhookCount { get; private set; }
+
+    public int Prepare(nint target, nint detour, int priority, int suspendThreads, out nint handle, out nint original)
+    {
+        Calls += (Calls.Length > 0 ? "," : "") + $"prepare({target:x},{detour:x},{priority},{suspendThreads})";
+        handle = Handle;
+        original = Original;
+        return PrepareResult;
+    }
+
+    public int Commit(nint handle)
+    {
+        CommitCount++;
+        Calls += (Calls.Length > 0 ? "," : "") + $"commit({handle:x})";
+        return CommitResult;
+    }
+
+    public int Unhook(nint handle, int suspendThreads)
+    {
+        UnhookCount++;
         Calls += (Calls.Length > 0 ? "," : "") + $"unhook({handle:x},{suspendThreads})";
         return UnhookResult;
     }

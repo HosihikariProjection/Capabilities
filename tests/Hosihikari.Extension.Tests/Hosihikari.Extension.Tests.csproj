@@ -22,6 +22,7 @@
     <ProjectReference Include="../../src/Hosihikari.Extension.Event.Bedrock/Hosihikari.Extension.Event.Bedrock.csproj" />
     <ProjectReference Include="../../src/Hosihikari.Extension.Hook/Hosihikari.Extension.Hook.csproj" />
     <ProjectReference Include="../../src/Hosihikari.Extension.Hook.Bedrock/Hosihikari.Extension.Hook.Bedrock.csproj" />
+    <ProjectReference Include="../../src/Hosihikari.Extension.Hook.Endstone/Hosihikari.Extension.Hook.Endstone.csproj" />
     <ProjectReference Include="../../src/Hosihikari.Extension.UI/Hosihikari.Extension.UI.csproj" />
     <ProjectReference Include="../../src/Hosihikari.Extension.UI.Bedrock/Hosihikari.Extension.UI.Bedrock.csproj" />
   </ItemGroup>
