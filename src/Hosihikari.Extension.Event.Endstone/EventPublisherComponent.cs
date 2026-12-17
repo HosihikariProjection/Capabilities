@@ -4,15 +4,18 @@ using Hosihikari.Carrier;
 using Hosihikari.Carrier.Endstone;
 using Hosihikari.Extension.Abstractions;
 using Microsoft.Extensions.Logging;
+using ContractBlockBreak = Hosihikari.Extension.Event.BlockBreakEvent;
+using ContractBlockPlace = Hosihikari.Extension.Event.BlockPlaceEvent;
 using ContractChat = Hosihikari.Extension.Event.PlayerChatEvent;
 using ContractJoin = Hosihikari.Extension.Event.PlayerJoinEvent;
 using ContractLeave = Hosihikari.Extension.Event.PlayerLeaveEvent;
+using InteropBlockData = Hosihikari.Binding.Endstone.Interop.endstone.BlockData;
 using InteropPlugin = Hosihikari.Binding.Endstone.Interop.endstone.Plugin;
 using NativeEvent = Hosihikari.Binding.Endstone.Event;
 
 namespace Hosihikari.Extension.Event.Endstone;
 
-/// <summary>Feeds the carrier's player events into the framework bus.</summary>
+/// <summary>Feeds the carrier's player and block events into the framework bus.</summary>
 /// <remarks>
 /// The carrier package injects the host plugin handle; without it the component starts with no
 /// listeners instead of failing the boot. There is no per-subscription unregister call: stopping
@@ -95,6 +98,12 @@ public sealed class EventPublisherComponent : ICarrierComponent
             _subscriptions.Add(EventBus.Register(plugin, "PlayerJoinEvent", OnJoin, scope: scope));
             _subscriptions.Add(EventBus.Register(plugin, "PlayerQuitEvent", OnQuit, scope: scope));
             _subscriptions.Add(EventBus.Register(plugin, "PlayerChatEvent", OnChat, scope: scope));
+            _subscriptions.Add(
+                EventBus.Register(plugin, "BlockBreakEvent", OnBlockBreak, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "BlockPlaceEvent", OnBlockPlace, scope: scope)
+            );
             EventExtension.MarkAvailable();
         }
         catch (Exception exception)
@@ -147,6 +156,109 @@ public sealed class EventPublisherComponent : ICarrierComponent
         {
             chat.Cancel();
         }
+    }
+
+    private void OnBlockBreak(NativeEvent native)
+    {
+        var scope = _scope;
+        if (scope is null)
+        {
+            return;
+        }
+
+        var nativeEvent = native.Interop.TryAsBlockBreakEvent();
+        if (nativeEvent is null)
+        {
+            return;
+        }
+
+        var player = nativeEvent.getPlayer();
+        var block = nativeEvent.AsBlockEvent()?.getBlock();
+        if (player is null || block is null)
+        {
+            return;
+        }
+
+        using var data = block.getData();
+        var contract = new ContractBlockBreak(
+            new EndstonePlayerView(Player.From(player, scope)),
+            block.getDimension()?.getName() ?? string.Empty,
+            block.getX(),
+            block.getY(),
+            block.getZ(),
+            block.getType(),
+            ReadBlockStates(data)
+        );
+        _bus?.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            nativeEvent.AsICancellable()?.setCancelled(true);
+        }
+    }
+
+    private void OnBlockPlace(NativeEvent native)
+    {
+        var scope = _scope;
+        if (scope is null)
+        {
+            return;
+        }
+
+        var nativeEvent = native.Interop.TryAsBlockPlaceEvent();
+        if (nativeEvent is null)
+        {
+            return;
+        }
+
+        var player = nativeEvent.getPlayer();
+        var placed = nativeEvent.getBlockPlacedState();
+        if (player is null || placed is null)
+        {
+            return;
+        }
+
+        using var data = placed.getData();
+        var contract = new ContractBlockPlace(
+            new EndstonePlayerView(Player.From(player, scope)),
+            placed.getDimension()?.getName() ?? string.Empty,
+            placed.getX(),
+            placed.getY(),
+            placed.getZ(),
+            placed.getType(),
+            ReadBlockStates(data)
+        );
+        _bus?.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            nativeEvent.AsICancellable()?.setCancelled(true);
+        }
+    }
+
+    private static IReadOnlyDictionary<string, object> ReadBlockStates(InteropBlockData? data)
+    {
+        var states = new Dictionary<string, object>(StringComparer.Ordinal);
+        if (data is null)
+        {
+            return states;
+        }
+
+        foreach (var pair in data.getBlockStates())
+        {
+            using var variant = pair.Value;
+            object? value = variant.Index switch
+            {
+                0 => variant.AsBool(),
+                1 => variant.AsString(),
+                2 => variant.AsInt32(),
+                _ => null,
+            };
+            if (value is not null)
+            {
+                states[pair.Key] = value;
+            }
+        }
+
+        return states;
     }
 }
 

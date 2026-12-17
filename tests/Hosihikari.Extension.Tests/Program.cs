@@ -131,6 +131,90 @@ Check(
 );
 Check("join keeps its player", new PlayerJoinEvent(new FakePlayer()).Player.Name == "Steve");
 
+// Block events: the snapshot carries identity, coordinates, type and a sorted state copy.
+var states = new Dictionary<string, object>
+{
+    ["stone_type"] = "stone",
+    ["slot"] = 1,
+    ["lit"] = true,
+};
+var breakEvent = new BlockBreakEvent(
+    new FakePlayer(),
+    "minecraft:overworld",
+    3,
+    64,
+    -7,
+    "minecraft:stone",
+    states
+);
+Check("break keeps its player", breakEvent.Player.Name == "Steve");
+Check("break keeps its world", breakEvent.World == "minecraft:overworld");
+Check("break keeps its coordinates", breakEvent.X == 3 && breakEvent.Y == 64 && breakEvent.Z == -7);
+Check("break keeps its type", breakEvent.BlockType == "minecraft:stone");
+Check("break keeps its states", breakEvent.BlockStates.Count == 3 && (string)breakEvent.BlockStates["stone_type"] == "stone");
+Check(
+    "break state JSON is sorted",
+    breakEvent.BlockStatesJson == """{"lit":true,"slot":1,"stone_type":"stone"}"""
+);
+states["stone_type"] = "dirt";
+Check("break copies the source states", (string)breakEvent.BlockStates["stone_type"] == "stone");
+Check("break starts uncancelled", !breakEvent.IsCancelled);
+breakEvent.Cancel();
+Check("break cancels", breakEvent.IsCancelled);
+var placeEvent = new BlockPlaceEvent(
+    new FakePlayer(),
+    "minecraft:nether",
+    -2,
+    80,
+    9,
+    "minecraft:oak_log"
+);
+Check("place keeps its player", placeEvent.Player.Name == "Steve");
+Check("place keeps its world", placeEvent.World == "minecraft:nether");
+Check("place keeps its coordinates", placeEvent.X == -2 && placeEvent.Y == 80 && placeEvent.Z == 9);
+Check("place keeps its type", placeEvent.BlockType == "minecraft:oak_log");
+Check("place defaults to empty states", placeEvent.BlockStates.Count == 0 && placeEvent.BlockStatesJson is null);
+placeEvent.Cancel();
+Check("place cancels", placeEvent.IsCancelled);
+Check(
+    "break rejects a null player",
+    Throws<ArgumentNullException>(() => new BlockBreakEvent(null!, "w", 0, 0, 0, "t"))
+);
+Check(
+    "break rejects a null world",
+    Throws<ArgumentNullException>(() => new BlockBreakEvent(new FakePlayer(), null!, 0, 0, 0, "t"))
+);
+Check(
+    "break rejects a null type",
+    Throws<ArgumentNullException>(() => new BlockBreakEvent(new FakePlayer(), "w", 0, 0, 0, null!))
+);
+Check(
+    "place rejects a null player",
+    Throws<ArgumentNullException>(() => new BlockPlaceEvent(null!, "w", 0, 0, 0, "t"))
+);
+Check(
+    "place rejects a null world",
+    Throws<ArgumentNullException>(() => new BlockPlaceEvent(new FakePlayer(), null!, 0, 0, 0, "t"))
+);
+Check(
+    "place rejects a null type",
+    Throws<ArgumentNullException>(() => new BlockPlaceEvent(new FakePlayer(), "w", 0, 0, 0, null!))
+);
+Check(
+    "block events reject a null state value",
+    Throws<ArgumentException>(() =>
+        new BlockBreakEvent(
+            new FakePlayer(),
+            "w",
+            0,
+            0,
+            0,
+            "t",
+            new Dictionary<string, object> { ["x"] = null! }
+        )
+    )
+);
+
 // The carrier marks the event capability available once its listeners are attached.
 EventExtension.MarkAvailable();
 Check("event is available after the mark", EventExtension.IsAvailable);
