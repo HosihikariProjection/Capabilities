@@ -9,7 +9,6 @@ using ContractBlockPlace = Hosihikari.Extension.Event.BlockPlaceEvent;
 using ContractChat = Hosihikari.Extension.Event.PlayerChatEvent;
 using ContractJoin = Hosihikari.Extension.Event.PlayerJoinEvent;
 using ContractLeave = Hosihikari.Extension.Event.PlayerLeaveEvent;
-using InteropBlockData = Hosihikari.Binding.Endstone.Interop.endstone.BlockData;
 using InteropPlugin = Hosihikari.Binding.Endstone.Interop.endstone.Plugin;
 using NativeEvent = Hosihikari.Binding.Endstone.Event;
 
@@ -160,105 +159,52 @@ public sealed class EventPublisherComponent : ICarrierComponent
 
     private void OnBlockBreak(NativeEvent native)
     {
-        var scope = _scope;
-        if (scope is null)
+        var breakEvent = native.AsBlockBreak();
+        if (breakEvent is not { Player: { } player, Block: { } block })
         {
             return;
         }
 
-        var nativeEvent = native.Interop.TryAsBlockBreakEvent();
-        if (nativeEvent is null)
-        {
-            return;
-        }
-
-        var player = nativeEvent.getPlayer();
-        var block = nativeEvent.AsBlockEvent()?.getBlock();
-        if (player is null || block is null)
-        {
-            return;
-        }
-
-        using var data = block.getData();
+        using var data = block.Data;
         var contract = new ContractBlockBreak(
-            new EndstonePlayerView(Player.From(player, scope)),
-            block.getDimension()?.getName() ?? string.Empty,
-            block.getX(),
-            block.getY(),
-            block.getZ(),
-            block.getType(),
-            ReadBlockStates(data)
+            new EndstonePlayerView(player),
+            block.Dimension?.getName() ?? string.Empty,
+            block.X,
+            block.Y,
+            block.Z,
+            block.Type,
+            data?.BlockStates
         );
         _bus?.Publish(contract);
         if (contract.IsCancelled)
         {
-            nativeEvent.AsICancellable()?.setCancelled(true);
+            breakEvent.Cancel();
         }
     }
 
     private void OnBlockPlace(NativeEvent native)
     {
-        var scope = _scope;
-        if (scope is null)
+        var placeEvent = native.AsBlockPlace();
+        if (placeEvent is not { Player: { } player, BlockPlacedState: { } placed })
         {
             return;
         }
 
-        var nativeEvent = native.Interop.TryAsBlockPlaceEvent();
-        if (nativeEvent is null)
-        {
-            return;
-        }
-
-        var player = nativeEvent.getPlayer();
-        var placed = nativeEvent.getBlockPlacedState();
-        if (player is null || placed is null)
-        {
-            return;
-        }
-
-        using var data = placed.getData();
+        using var data = placed.Data;
         var contract = new ContractBlockPlace(
-            new EndstonePlayerView(Player.From(player, scope)),
-            placed.getDimension()?.getName() ?? string.Empty,
-            placed.getX(),
-            placed.getY(),
-            placed.getZ(),
-            placed.getType(),
-            ReadBlockStates(data)
+            new EndstonePlayerView(player),
+            placed.Dimension?.getName() ?? string.Empty,
+            placed.X,
+            placed.Y,
+            placed.Z,
+            placed.Type,
+            data?.BlockStates
         );
         _bus?.Publish(contract);
         if (contract.IsCancelled)
         {
-            nativeEvent.AsICancellable()?.setCancelled(true);
+            placeEvent.Cancel();
         }
-    }
-
-    private static IReadOnlyDictionary<string, object> ReadBlockStates(InteropBlockData? data)
-    {
-        var states = new Dictionary<string, object>(StringComparer.Ordinal);
-        if (data is null)
-        {
-            return states;
-        }
-
-        foreach (var pair in data.getBlockStates())
-        {
-            using var variant = pair.Value;
-            object? value = variant.Index switch
-            {
-                0 => variant.AsBool(),
-                1 => variant.AsString(),
-                2 => variant.AsInt32(),
-                _ => null,
-            };
-            if (value is not null)
-            {
-                states[pair.Key] = value;
-            }
-        }
-
-        return states;
     }
 }
 
