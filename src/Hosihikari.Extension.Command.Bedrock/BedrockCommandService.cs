@@ -70,7 +70,7 @@ internal sealed unsafe class BedrockCommandService : ICommandService
         }
     }
 
-    /// <summary>Marks every remaining registration dead.</summary>
+    /// <summary>Marks every remaining registration dead and drops its handler.</summary>
     public void Stop()
     {
         lock (_gate)
@@ -78,6 +78,13 @@ internal sealed unsafe class BedrockCommandService : ICommandService
             foreach (var registration in _registrations.Values)
             {
                 registration.Dead = true;
+                registration.Handler = null;
+            }
+
+            foreach (var registration in _pending)
+            {
+                registration.Dead = true;
+                registration.Handler = null;
             }
 
             _registrations.Clear();
@@ -91,6 +98,7 @@ internal sealed unsafe class BedrockCommandService : ICommandService
         ArgumentNullException.ThrowIfNull(handler);
         definition.Validate();
         ValidateArguments(definition);
+        definition = Snapshot(definition);
 
         var name = definition.Name.ToLowerInvariant();
         var registration = new Registration(this, definition, name, handler);
@@ -99,9 +107,27 @@ internal sealed unsafe class BedrockCommandService : ICommandService
         {
             if (_registry == 0)
             {
+                for (var index = _pending.Count - 1; index >= 0; --index)
+                {
+                    if (_pending[index].Name != name)
+                    {
+                        continue;
+                    }
+
+                    _pending[index].Dead = true;
+                    _pending[index].Handler = null;
+                    break;
+                }
+
                 _pending.Add(registration);
                 _levels[name] = definition.Permission;
                 return registration;
+            }
+
+            if (_registrations.TryGetValue(name, out var previous))
+            {
+                previous.Dead = true;
+                previous.Handler = null;
             }
         }
 
@@ -109,11 +135,19 @@ internal sealed unsafe class BedrockCommandService : ICommandService
         {
             lock (_gate)
             {
+                _registrations[name] = registration;
                 _levels[name] = definition.Permission;
             }
         }
         return registration;
     }
+
+    // The native command keeps its registration for the process, so Registration outlives the
+    // plugin. Copy the arguments out of the caller's list: a collection expression can compile to
+    // a type synthesized in the caller's load context, and retaining that through the registration
+    // would pin the load context against unload. An array of the shared element type has no such owner.
+    private static CommandDefinition Snapshot(CommandDefinition definition) =>
+        definition with { Arguments = definition.Arguments.ToArray() };
 
     private static void ValidateArguments(CommandDefinition definition)
     {
@@ -198,6 +232,7 @@ internal sealed unsafe class BedrockCommandService : ICommandService
         catch (Exception exception)
         {
             registration.Dead = true;
+            registration.Handler = null;
             _log($"{registration.Name}: {exception.Message}");
             return false;
         }
@@ -219,6 +254,11 @@ internal sealed unsafe class BedrockCommandService : ICommandService
             _pending.Clear();
             foreach (var registration in pending)
             {
+                if (registration.Dead)
+                {
+                    continue;
+                }
+
                 _registrations[registration.Name] = registration;
                 _levels[registration.Name] = registration.Definition.Permission;
             }
@@ -235,12 +275,18 @@ internal sealed unsafe class BedrockCommandService : ICommandService
         }
     }
 
-    internal void Forget(string name)
+    internal void Forget(string name, Registration registration)
     {
         lock (_gate)
         {
-            _registrations.Remove(name);
-            _levels.Remove(name);
+            if (
+                _registrations.TryGetValue(name, out var current)
+                && ReferenceEquals(current, registration)
+            )
+            {
+                _registrations.Remove(name);
+                _levels.Remove(name);
+            }
         }
     }
 
@@ -256,7 +302,8 @@ internal sealed unsafe class BedrockCommandService : ICommandService
 
     private void Dispatch(Registration registration, nint origin, nint output, nint args, nuint count)
     {
-        if (registration.Dead)
+        var handler = registration.Handler;
+        if (registration.Dead || handler is null)
         {
             _director.Error(output, $"{registration.Definition.Name}: unregistered");
             return;
@@ -278,7 +325,7 @@ internal sealed unsafe class BedrockCommandService : ICommandService
                 (name, kind) => Read(declared, args, count, name, kind),
                 line => _director.Success(output, line)
             );
-            registration.Handler(context);
+            handler(context);
         }
         catch (Exception exception)
         {
@@ -393,14 +440,15 @@ internal sealed unsafe class BedrockCommandService : ICommandService
 
         internal CommandDefinition Definition { get; }
 
-        internal Action<CommandContext> Handler { get; }
+        internal volatile Action<CommandContext>? Handler;
 
         internal nint Handle { get; }
 
         public void Dispose()
         {
             Dead = true;
-            Service.Forget(Name);
+            Handler = null;
+            Service.Forget(Name, this);
         }
     }
 }
