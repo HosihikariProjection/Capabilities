@@ -216,6 +216,98 @@ Check(
     )
 );
 
+// Player interaction: block clicks carry the block snapshot, air clicks carry no block; both cancel.
+var interactStates = new Dictionary<string, object> { ["stone_type"] = "stone" };
+var interactEvent = new PlayerInteractEvent(
+    new FakePlayer(),
+    PlayerInteractAction.LeftClickBlock,
+    "minecraft:overworld",
+    4,
+    65,
+    -8,
+    "minecraft:stone",
+    interactStates
+);
+Check("interact keeps its player", interactEvent.Player.Name == "Steve");
+Check("interact keeps its action", interactEvent.Action == PlayerInteractAction.LeftClickBlock);
+Check("interact knows it has a block", interactEvent.HasBlock);
+Check("interact keeps its world", interactEvent.World == "minecraft:overworld");
+Check(
+    "interact keeps its coordinates",
+    interactEvent.X == 4 && interactEvent.Y == 65 && interactEvent.Z == -8
+);
+Check("interact keeps its type", interactEvent.BlockType == "minecraft:stone");
+Check(
+    "interact keeps its states",
+    interactEvent.BlockStates.Count == 1
+        && (string)interactEvent.BlockStates["stone_type"] == "stone"
+        && interactEvent.BlockStatesJson == """{"stone_type":"stone"}"""
+);
+interactStates["stone_type"] = "dirt";
+Check("interact copies the source states", (string)interactEvent.BlockStates["stone_type"] == "stone");
+Check("interact starts uncancelled", !interactEvent.IsCancelled);
+interactEvent.Cancel();
+Check("interact cancels", interactEvent.IsCancelled);
+
+var airInteract = new PlayerInteractEvent(
+    new FakePlayer(),
+    PlayerInteractAction.RightClickAir,
+    "minecraft:the_end"
+);
+Check("air interact keeps its action", airInteract.Action == PlayerInteractAction.RightClickAir);
+Check("air interact has no block", !airInteract.HasBlock);
+Check("air interact keeps its world", airInteract.World == "minecraft:the_end");
+Check("air interact coordinates are zero", airInteract.X == 0 && airInteract.Y == 0 && airInteract.Z == 0);
+Check("air interact block type is empty", airInteract.BlockType == string.Empty);
+Check(
+    "air interact states are empty",
+    airInteract.BlockStates.Count == 0 && airInteract.BlockStatesJson is null
+);
+Check(
+    "interact rejects a null player",
+    Throws<ArgumentNullException>(() =>
+        new PlayerInteractEvent(null!, PlayerInteractAction.LeftClickBlock, "w", 0, 0, 0, "t")
+    )
+);
+Check(
+    "interact rejects a null world",
+    Throws<ArgumentNullException>(() =>
+        new PlayerInteractEvent(new FakePlayer(), PlayerInteractAction.RightClickBlock, null!, 0, 0, 0, "t")
+    )
+);
+Check(
+    "interact rejects a null type",
+    Throws<ArgumentNullException>(() =>
+        new PlayerInteractEvent(new FakePlayer(), PlayerInteractAction.LeftClickBlock, "w", 0, 0, 0, null!)
+    )
+);
+Check(
+    "air interact rejects a null player",
+    Throws<ArgumentNullException>(() =>
+        new PlayerInteractEvent(null!, PlayerInteractAction.LeftClickAir, "w")
+    )
+);
+Check(
+    "air interact rejects a null world",
+    Throws<ArgumentNullException>(() =>
+        new PlayerInteractEvent(new FakePlayer(), PlayerInteractAction.RightClickAir, null!)
+    )
+);
+Check(
+    "interact rejects an unknown action",
+    Throws<ArgumentOutOfRangeException>(() =>
+        new PlayerInteractEvent(
+            new FakePlayer(),
+            (PlayerInteractAction)99,
+            "w",
+            0,
+            0,
+            0,
+            "t"
+        )
+    )
+);
+
 // The carrier marks the event capability available once its listeners are attached.
 EventExtension.MarkAvailable();
 Check("event is available after the mark", EventExtension.IsAvailable);
