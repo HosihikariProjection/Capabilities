@@ -17,6 +17,7 @@ above them (Design ADR-0028).
 | `Hosihikari.Extension.Hook`             | Hook capability (Paper-style runtime hooking)            | 0.1.0                                    |
 | `Hosihikari.Extension.Hook.LeviLamina`  | LeviLamina hook adapter                                  | follows the LeviLamina Idiomatic version |
 | `Hosihikari.Extension.Hook.Bedrock`     | Self-hosted Bedrock hook adapter and component           | 1.21.3-r0                                |
+| `Hosihikari.Extension.Hook.Endstone`    | Endstone hook adapter and carrier component              | follows the Endstone Idiomatic version   |
 | `Hosihikari.Extension.UI`               | UI capability (forms)                                    | 0.2.0                                    |
 | `Hosihikari.Extension.UI.Endstone`      | Endstone form adapter                                    | follows the Endstone Idiomatic version   |
 | `Hosihikari.Extension.UI.LeviLamina`    | LeviLamina form adapter and component                    | 26.60.12-r0                              |
@@ -46,7 +47,8 @@ The contracts and the event catalog are the first slice. The Endstone publisher 
 written; it attaches once the carrier package injects the host handle (the v2 deployable
 carrier shape, which has no date yet). The hook capability is the native analogue of Paper's
 asm-utils: the mechanism is portable, the targets are carrier- and version-specific. The
-LeviLamina adapter is available; Endstone and self-hosted wait for a detour engine. UI covers
+LeviLamina adapter wraps the loader's hook library; the Endstone and self-hosted Bedrock adapters
+use their shims' detour bridges. UI covers
 action forms with header/label/divider elements, message forms and modal forms on both deployed
 carriers, sent through an `IFormHandle` that updates only on LeviLamina; the self-hosted carrier
 would build form JSON over the packet surface. See
