@@ -116,14 +116,14 @@ Endstone's own detours; non-Windows logs `HOOK-SKIP` because Linux rejects anony
 mappings as hook targets.
 
 The Endstone event publisher also registers `BlockBreakEvent` and `BlockPlaceEvent`. Both
-listeners read their snapshot inside the callback: the breaking player through
-`BlockBreakEvent.getPlayer()` and the block through `BlockEvent.getBlock()` (`getType()`,
-`getData().getBlockStates()`, coordinates and `getDimension().getName()`); placement uses
-`getPlayer()` and `getBlockPlacedState()` (`getType()`, `getData().getBlockStates()`,
-coordinates, dimension). The state map is copied from Endstone's
+listeners read their snapshot inside the callback through the Idiomatic wrappers
+(`Event.AsBlockBreak()` / `AsBlockPlace()`, `BlockBreakEvent.Player` / `Block`,
+`BlockPlaceEvent.Player` / `BlockPlacedState`, `BlockData.BlockStates`, `Block.Type`,
+coordinates and `Dimension.getName()`); the breaking block comes from `BlockEvent.getBlock()`,
+placement from `getBlockPlacedState()`. The state map is copied from Endstone's
 `string -> variant<bool, string, int>` into a sorted read-only dictionary (`bool`/`string`/`int`
-values) and a compact JSON object, `null` when empty; the Interop `Variant` wrappers and owned
-`BlockData` are disposed immediately. Endstone raises the events in
+values) and a compact JSON object, `null` when empty; the Idiomatic wrappers release the owned
+`BlockData` and each native `Variant` when the snapshot is read. Endstone raises the events in
 `ScriptBlockGameplayHandler` before the vanilla handler on the server thread and returns
 `CoordinatorResult::Cancel` when a handler cancels. Triggering a client break/place is left to
 the Proton smoke; the delivery smoke only proves the listeners register and the server still
