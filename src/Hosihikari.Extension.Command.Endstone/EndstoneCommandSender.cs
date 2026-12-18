@@ -48,4 +48,10 @@ internal sealed class EndstonePlayerView(Player player) : IPlayerView
     public string Xuid => player.Xuid;
 
     public object? NativeView => player;
+
+    public void SendMessage(string message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        player.SendMessage(message);
+    }
 }
