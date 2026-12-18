@@ -8,17 +8,20 @@ using ContractBlockBreak = Hosihikari.Extension.Event.BlockBreakEvent;
 using ContractBlockPlace = Hosihikari.Extension.Event.BlockPlaceEvent;
 using ContractChat = Hosihikari.Extension.Event.PlayerChatEvent;
 using ContractCommand = Hosihikari.Extension.Event.PlayerCommandEvent;
+using ContractDeath = Hosihikari.Extension.Event.EntityDeathEvent;
+using ContractDropItem = Hosihikari.Extension.Event.PlayerDropItemEvent;
 using ContractInteract = Hosihikari.Extension.Event.PlayerInteractEvent;
 using ContractInteractAction = Hosihikari.Extension.Event.PlayerInteractAction;
 using ContractJoin = Hosihikari.Extension.Event.PlayerJoinEvent;
 using ContractLeave = Hosihikari.Extension.Event.PlayerLeaveEvent;
+using ContractPickupItem = Hosihikari.Extension.Event.PlayerPickupItemEvent;
 using InteropPlugin = Hosihikari.Binding.Endstone.Interop.endstone.Plugin;
 using NativeEvent = Hosihikari.Binding.Endstone.Event;
 using NativeInteractAction = Hosihikari.Binding.Endstone.PlayerInteractAction;
 
 namespace Hosihikari.Extension.Event.Endstone;
 
-/// <summary>Feeds the carrier's player and block events into the framework bus.</summary>
+/// <summary>Feeds the carrier's player, block, death and item events into the framework bus.</summary>
 /// <remarks>
 /// The carrier package injects the host plugin handle; without it the component starts with no
 /// listeners instead of failing the boot. There is no per-subscription unregister call: stopping
@@ -112,6 +115,18 @@ public sealed class EventPublisherComponent : ICarrierComponent
             );
             _subscriptions.Add(
                 EventBus.Register(plugin, "PlayerInteractEvent", OnPlayerInteract, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "ActorDeathEvent", OnActorDeath, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "PlayerDeathEvent", OnPlayerDeath, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "PlayerDropItemEvent", OnPlayerDropItem, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "PlayerPickupItemEvent", OnPlayerPickupItem, scope: scope)
             );
             EventExtension.MarkAvailable();
         }
@@ -272,6 +287,134 @@ public sealed class EventPublisherComponent : ICarrierComponent
         {
             interact.Cancel();
         }
+    }
+
+    private void OnActorDeath(NativeEvent native)
+    {
+        if (native.AsActorDeath() is not { Actor: { } actor } death)
+        {
+            return;
+        }
+
+        var source = death.DamageSource;
+        var (world, x, y, z) = ReadPosition(actor);
+        _bus?.Publish(
+            new ContractDeath(
+                actor.Type,
+                null,
+                KillerView(source),
+                source?.Type ?? string.Empty,
+                world,
+                x,
+                y,
+                z
+            )
+        );
+    }
+
+    private void OnPlayerDeath(NativeEvent native)
+    {
+        if (native.AsPlayerDeath() is not { Player: { } player } death)
+        {
+            return;
+        }
+
+        var source = death.DamageSource;
+        var actor = player.AsActor();
+        var (world, x, y, z) = ReadPosition(actor);
+        _bus?.Publish(
+            new ContractDeath(
+                actor?.Type ?? "minecraft:player",
+                new EndstonePlayerView(player),
+                KillerView(source),
+                source?.Type ?? string.Empty,
+                world,
+                x,
+                y,
+                z
+            )
+        );
+    }
+
+    private void OnPlayerDropItem(NativeEvent native)
+    {
+        if (native.AsPlayerDropItem() is not { Player: { } player, Item: { } item } drop)
+        {
+            return;
+        }
+
+        var itemType = item.TypeId;
+        var amount = item.Amount;
+        item.Dispose();
+        var (world, x, y, z) = ReadPosition(player.AsActor());
+        var contract = new ContractDropItem(
+            new EndstonePlayerView(player),
+            world,
+            x,
+            y,
+            z,
+            itemType,
+            amount
+        );
+        _bus?.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            drop.Cancel();
+        }
+    }
+
+    private void OnPlayerPickupItem(NativeEvent native)
+    {
+        if (native.AsPlayerPickupItem() is not { Player: { } player } pickup)
+        {
+            return;
+        }
+
+        using var item = pickup.Item;
+        if (item is null)
+        {
+            return;
+        }
+
+        var itemType = item.TypeId;
+        var amount = item.Amount;
+        var (world, x, y, z) = ReadPosition(player.AsActor());
+        var contract = new ContractPickupItem(
+            new EndstonePlayerView(player),
+            world,
+            x,
+            y,
+            z,
+            itemType,
+            amount
+        );
+        _bus?.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            pickup.Cancel();
+        }
+    }
+
+    private EndstonePlayerView? KillerView(DamageSource? source) =>
+        (source?.Actor ?? source?.DamagingActor)?.AsPlayer(_scope) is { } killer
+            ? new EndstonePlayerView(killer)
+            : null;
+
+    private static (string World, int X, int Y, int Z) ReadPosition(Actor? actor)
+    {
+        if (actor is null)
+        {
+            return (string.Empty, 0, 0, 0);
+        }
+
+        var world = actor.Dimension?.getName() ?? string.Empty;
+        using var location = actor.Location;
+        if (location is null)
+        {
+            return (world, 0, 0, 0);
+        }
+
+        return (world, location.getBlockX(), location.getBlockY(), location.getBlockZ());
     }
 
     private static ContractInteractAction MapAction(NativeInteractAction action) =>

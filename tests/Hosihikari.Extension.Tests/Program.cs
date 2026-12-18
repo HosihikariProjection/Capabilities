@@ -146,6 +146,139 @@ Check(
     "command rejects a null initial command",
     Throws<ArgumentNullException>(() => new PlayerCommandEvent(new FakePlayer(), null!))
 );
+
+var mobDeath = new EntityDeathEvent(
+    "minecraft:zombie",
+    null,
+    new FakePlayer(),
+    "entity_attack",
+    "minecraft:overworld",
+    1,
+    2,
+    3
+);
+Check("mob death keeps its entity type", mobDeath.EntityType == "minecraft:zombie");
+Check("mob death has no dead player", mobDeath.Player is null);
+Check("mob death keeps its killer", mobDeath.Killer?.Name == "Steve");
+Check("mob death keeps its damage type", mobDeath.DamageType == "entity_attack");
+Check("mob death keeps its world", mobDeath.World == "minecraft:overworld");
+Check(
+    "mob death keeps its coordinates",
+    mobDeath.X == 1 && mobDeath.Y == 2 && mobDeath.Z == 3
+);
+var deadPlayer = new FakePlayer();
+var playerDeath = new EntityDeathEvent(
+    "minecraft:player",
+    deadPlayer,
+    null,
+    "fall",
+    "minecraft:the_nether",
+    4,
+    5,
+    6
+);
+Check("player death keeps its player", ReferenceEquals(playerDeath.Player, deadPlayer));
+Check("player death with no killer stays null", playerDeath.Killer is null);
+Check(
+    "player death keeps its entity type",
+    playerDeath.EntityType == "minecraft:player"
+);
+Check(
+    "death rejects a null entity type",
+    Throws<ArgumentNullException>(() =>
+        new EntityDeathEvent(null!, null, null, "fall", "w", 0, 0, 0)
+    )
+);
+Check(
+    "death rejects a null damage type",
+    Throws<ArgumentNullException>(() =>
+        new EntityDeathEvent("minecraft:zombie", null, null, null!, "w", 0, 0, 0)
+    )
+);
+Check(
+    "death rejects a null world",
+    Throws<ArgumentNullException>(() =>
+        new EntityDeathEvent("minecraft:zombie", null, null, "fall", null!, 0, 0, 0)
+    )
+);
+
+var dropItem = new PlayerDropItemEvent(
+    new FakePlayer(),
+    "minecraft:overworld",
+    10,
+    64,
+    -3,
+    "minecraft:stone",
+    12
+);
+Check("drop item keeps its player", dropItem.Player.Name == "Steve");
+Check("drop item keeps its world", dropItem.World == "minecraft:overworld");
+Check(
+    "drop item keeps its coordinates",
+    dropItem.X == 10 && dropItem.Y == 64 && dropItem.Z == -3
+);
+Check("drop item keeps its type", dropItem.ItemType == "minecraft:stone");
+Check("drop item keeps its amount", dropItem.Amount == 12);
+Check("drop item starts uncancelled", !dropItem.IsCancelled);
+dropItem.Cancel();
+Check("drop item cancels", dropItem.IsCancelled);
+Check(
+    "drop item rejects a null player",
+    Throws<ArgumentNullException>(() =>
+        new PlayerDropItemEvent(null!, "w", 0, 0, 0, "minecraft:stone", 1)
+    )
+);
+Check(
+    "drop item rejects a null world",
+    Throws<ArgumentNullException>(() =>
+        new PlayerDropItemEvent(new FakePlayer(), null!, 0, 0, 0, "minecraft:stone", 1)
+    )
+);
+Check(
+    "drop item rejects a null item type",
+    Throws<ArgumentNullException>(() =>
+        new PlayerDropItemEvent(new FakePlayer(), "w", 0, 0, 0, null!, 1)
+    )
+);
+
+var pickupItem = new PlayerPickupItemEvent(
+    new FakePlayer(),
+    "minecraft:the_end",
+    -7,
+    90,
+    8,
+    "minecraft:diamond",
+    3
+);
+Check("pickup item keeps its player", pickupItem.Player.Name == "Steve");
+Check("pickup item keeps its world", pickupItem.World == "minecraft:the_end");
+Check(
+    "pickup item keeps its coordinates",
+    pickupItem.X == -7 && pickupItem.Y == 90 && pickupItem.Z == 8
+);
+Check("pickup item keeps its type", pickupItem.ItemType == "minecraft:diamond");
+Check("pickup item keeps its amount", pickupItem.Amount == 3);
+Check("pickup item starts uncancelled", !pickupItem.IsCancelled);
+pickupItem.Cancel();
+Check("pickup item cancels", pickupItem.IsCancelled);
+Check(
+    "pickup item rejects a null player",
+    Throws<ArgumentNullException>(() =>
+        new PlayerPickupItemEvent(null!, "w", 0, 0, 0, "minecraft:diamond", 1)
+    )
+);
+Check(
+    "pickup item rejects a null world",
+    Throws<ArgumentNullException>(() =>
+        new PlayerPickupItemEvent(new FakePlayer(), null!, 0, 0, 0, "minecraft:diamond", 1)
+    )
+);
+Check(
+    "pickup item rejects a null item type",
+    Throws<ArgumentNullException>(() =>
+        new PlayerPickupItemEvent(new FakePlayer(), "w", 0, 0, 0, null!, 1)
+    )
+);
 Check(
     "join rejects a null player",
     Throws<ArgumentNullException>(() => new PlayerJoinEvent(null!))
