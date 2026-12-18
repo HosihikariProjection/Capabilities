@@ -155,6 +155,13 @@ internal sealed unsafe class BedrockCommandService : ICommandService
         var optional = false;
         foreach (var argument in definition.Arguments)
         {
+            if (argument.Kind == CommandArgumentKind.Message)
+            {
+                throw new NotSupportedException(
+                    "The Bedrock carrier does not support the Message argument kind."
+                );
+            }
+
             if (string.IsNullOrWhiteSpace(argument.Name) || argument.Name.Any(char.IsWhiteSpace))
             {
                 throw new ArgumentException(

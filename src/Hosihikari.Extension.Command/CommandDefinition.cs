@@ -43,5 +43,20 @@ public sealed record CommandDefinition(
         {
             throw new ArgumentOutOfRangeException(nameof(Flags), Flags, "Unknown command flag bits.");
         }
+
+        for (var index = 0; index < Arguments.Count; index++)
+        {
+            var argument = Arguments[index];
+            if (
+                argument.Kind == CommandArgumentKind.Message
+                && (!argument.Required || index != Arguments.Count - 1)
+            )
+            {
+                throw new ArgumentException(
+                    "A Message argument captures the rest of the line and must be the last required argument.",
+                    nameof(Arguments)
+                );
+            }
+        }
     }
 }

@@ -48,6 +48,13 @@ internal sealed unsafe class LeviLaminaCommandService : ICommandService
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(handler);
         definition.Validate();
+        if (definition.Arguments.Any(argument => argument.Kind == CommandArgumentKind.Message))
+        {
+            throw new NotSupportedException(
+                "The LeviLamina carrier does not support the Message argument kind."
+            );
+        }
+
         definition = Snapshot(definition);
 
         var registrar =
@@ -141,6 +148,9 @@ internal sealed unsafe class LeviLaminaCommandService : ICommandService
             CommandArgumentKind.Boolean => InteropKind.Bool,
             CommandArgumentKind.Float => InteropKind.Float,
             CommandArgumentKind.String => InteropKind.String,
+            CommandArgumentKind.Message => throw new NotSupportedException(
+                "The LeviLamina carrier does not support the Message argument kind."
+            ),
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown argument kind."),
         };
 
