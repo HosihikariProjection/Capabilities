@@ -33,10 +33,20 @@ namespace Hosihikari.Extension.Event.Endstone;
 /// capability is marked available only afterwards. Marking it earlier would tell plugins events
 /// are coming when nothing is attached.
 /// </para>
+/// <para>
+/// On Endstone 0.11.16 the native <c>ActorDeathEvent</c> is driven by <c>ActorKilledEvent</c>,
+/// which misses non-player kills; fatal <c>ActorDamageEvent</c> and dead-actor
+/// <c>ActorRemoveEvent</c> are folded in as fallbacks, deduplicated per actor id.
+/// </para>
 /// </remarks>
 public sealed class EventPublisherComponent : ICarrierComponent
 {
+    private const int RecentDeathCapacity = 256;
+
     private readonly List<EventSubscription> _subscriptions = [];
+    private readonly HashSet<long> _reportedDeaths = [];
+    private readonly Queue<long> _reportedDeathOrder = new();
+    private readonly Dictionary<long, string> _lastDamageTypes = [];
     private IEventBus? _bus;
     private BindingScope? _scope;
     private Plugin? _plugin;
@@ -81,6 +91,9 @@ public sealed class EventPublisherComponent : ICarrierComponent
         }
 
         _subscriptions.Clear();
+        _reportedDeaths.Clear();
+        _reportedDeathOrder.Clear();
+        _lastDamageTypes.Clear();
         _bus = null;
         _scope = null;
         _plugin = null;
@@ -118,6 +131,12 @@ public sealed class EventPublisherComponent : ICarrierComponent
             );
             _subscriptions.Add(
                 EventBus.Register(plugin, "ActorDeathEvent", OnActorDeath, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "ActorDamageEvent", OnActorDamage, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "ActorRemoveEvent", OnActorRemove, scope: scope)
             );
             _subscriptions.Add(
                 EventBus.Register(plugin, "PlayerDeathEvent", OnPlayerDeath, scope: scope)
@@ -297,20 +316,82 @@ public sealed class EventPublisherComponent : ICarrierComponent
         }
 
         var source = death.DamageSource;
+        PublishMobDeath(actor, source, source?.Type ?? string.Empty);
+    }
+
+    private void OnActorDamage(NativeEvent native)
+    {
+        if (native.AsActorDamage() is not { Actor: { } mob } damage)
+        {
+            return;
+        }
+
+        var actor = mob.AsActor();
+        if (actor is null || IsPlayer(actor))
+        {
+            return;
+        }
+
+        var source = damage.DamageSource;
+        var damageType = source?.Type ?? string.Empty;
+        var id = actor.Id;
+        if (_lastDamageTypes.Count >= 1024)
+        {
+            _lastDamageTypes.Clear();
+        }
+
+        _lastDamageTypes[id] = damageType;
+        if (mob.Health > 0)
+        {
+            return;
+        }
+
+        // Endstone 0.11.16 raises ActorDeathEvent from ActorKilledEvent, which misses deaths
+        // that are not player kills; fatal ActorDamageEvent carries the same actor and source.
+        PublishMobDeath(actor, source, damageType);
+    }
+
+    private void OnActorRemove(NativeEvent native)
+    {
+        if (native.AsActorRemove() is not { Actor: { } actor })
+        {
+            return;
+        }
+
+        var id = actor.Id;
+        _lastDamageTypes.Remove(id, out var damageType);
+        var mob = actor.AsMob();
+        if (mob is null || mob.Health > 0 || IsPlayer(actor))
+        {
+            return;
+        }
+
+        PublishMobDeath(actor, null, damageType ?? string.Empty);
+    }
+
+    private void PublishMobDeath(Actor actor, DamageSource? source, string damageType)
+    {
+        var id = actor.Id;
+        if (!_reportedDeaths.Add(id))
+        {
+            return;
+        }
+
+        _reportedDeathOrder.Enqueue(id);
+        while (_reportedDeathOrder.Count > RecentDeathCapacity)
+        {
+            _reportedDeaths.Remove(_reportedDeathOrder.Dequeue());
+        }
+
+        var killer = KillerView(source);
         var (world, x, y, z) = ReadPosition(actor);
         _bus?.Publish(
-            new ContractDeath(
-                actor.Type,
-                null,
-                KillerView(source),
-                source?.Type ?? string.Empty,
-                world,
-                x,
-                y,
-                z
-            )
+            new ContractDeath(actor.Type, null, killer, damageType, world, x, y, z)
         );
     }
+
+    private bool IsPlayer(Actor actor) =>
+        actor.Type == "minecraft:player" || actor.AsPlayer(_scope) is not null;
 
     private void OnPlayerDeath(NativeEvent native)
     {
