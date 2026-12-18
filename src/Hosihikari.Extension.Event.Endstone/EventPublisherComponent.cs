@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using ContractBlockBreak = Hosihikari.Extension.Event.BlockBreakEvent;
 using ContractBlockPlace = Hosihikari.Extension.Event.BlockPlaceEvent;
 using ContractChat = Hosihikari.Extension.Event.PlayerChatEvent;
+using ContractCommand = Hosihikari.Extension.Event.PlayerCommandEvent;
 using ContractInteract = Hosihikari.Extension.Event.PlayerInteractEvent;
 using ContractInteractAction = Hosihikari.Extension.Event.PlayerInteractAction;
 using ContractJoin = Hosihikari.Extension.Event.PlayerJoinEvent;
@@ -101,6 +102,9 @@ public sealed class EventPublisherComponent : ICarrierComponent
             _subscriptions.Add(EventBus.Register(plugin, "PlayerQuitEvent", OnQuit, scope: scope));
             _subscriptions.Add(EventBus.Register(plugin, "PlayerChatEvent", OnChat, scope: scope));
             _subscriptions.Add(
+                EventBus.Register(plugin, "PlayerCommandEvent", OnCommand, scope: scope)
+            );
+            _subscriptions.Add(
                 EventBus.Register(plugin, "BlockBreakEvent", OnBlockBreak, scope: scope)
             );
             _subscriptions.Add(
@@ -160,6 +164,26 @@ public sealed class EventPublisherComponent : ICarrierComponent
         if (contract.IsCancelled)
         {
             chat.Cancel();
+        }
+    }
+
+    private void OnCommand(NativeEvent native)
+    {
+        if (native.AsPlayerCommand() is not { Player: { } player } command)
+        {
+            return;
+        }
+
+        var contract = new ContractCommand(new EndstonePlayerView(player), command.Command);
+        _bus?.Publish(contract);
+        if (contract.Command != command.Command)
+        {
+            command.Command = contract.Command;
+        }
+
+        if (contract.IsCancelled)
+        {
+            command.Cancel();
         }
     }
 

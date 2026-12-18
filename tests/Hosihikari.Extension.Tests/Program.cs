@@ -125,6 +125,27 @@ Check(
     "chat rejects a null initial message",
     Throws<ArgumentNullException>(() => new PlayerChatEvent(new FakePlayer(), null!))
 );
+
+var commandEvent = new PlayerCommandEvent(new FakePlayer(), "co lookup Steve");
+Check("command keeps its command", commandEvent.Command == "co lookup Steve");
+Check("command keeps its player", commandEvent.Player.Name == "Steve");
+Check("command starts uncancelled", !commandEvent.IsCancelled);
+commandEvent.Command = "co rollback Steve 1d";
+Check("command is writable", commandEvent.Command == "co rollback Steve 1d");
+commandEvent.Cancel();
+Check("command cancels", commandEvent.IsCancelled);
+Check(
+    "command rejects a null command",
+    Throws<ArgumentNullException>(() => commandEvent.Command = null!)
+);
+Check(
+    "command rejects a null player",
+    Throws<ArgumentNullException>(() => new PlayerCommandEvent(null!, "co"))
+);
+Check(
+    "command rejects a null initial command",
+    Throws<ArgumentNullException>(() => new PlayerCommandEvent(new FakePlayer(), null!))
+);
 Check(
     "join rejects a null player",
     Throws<ArgumentNullException>(() => new PlayerJoinEvent(null!))
