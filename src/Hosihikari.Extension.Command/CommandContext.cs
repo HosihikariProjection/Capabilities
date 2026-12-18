@@ -47,6 +47,10 @@ public sealed class CommandContext
     /// <param name="name">The argument name the definition declared.</param>
     public string GetString(string name) => Read<string>(name, CommandArgumentKind.String);
 
+    /// <summary>Reads a raw trailing-text argument.</summary>
+    /// <param name="name">The argument name the definition declared.</param>
+    public string GetMessage(string name) => Read<string>(name, CommandArgumentKind.Message);
+
     private T Read<T>(string name, CommandArgumentKind kind)
     {
         var value = _read(name, kind);

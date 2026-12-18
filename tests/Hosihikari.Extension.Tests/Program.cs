@@ -701,6 +701,52 @@ var definition = new CommandDefinition(
     CommandFlag.NotCheat | CommandFlag.ExecuteDisallowed
 );
 Check("a valid definition validates", !Throws<Exception>(() => definition.Validate()));
+var messageDefinition = new CommandDefinition(
+    "raw",
+    "d",
+    Arguments: [new CommandArgument("args", CommandArgumentKind.Message)]
+);
+Check("a message definition validates", !Throws<Exception>(() => messageDefinition.Validate()));
+Check(
+    "a message argument must be trailing",
+    Throws<ArgumentException>(() =>
+        new CommandDefinition(
+            "raw",
+            "d",
+            Arguments:
+            [
+                new CommandArgument("args", CommandArgumentKind.Message),
+                new CommandArgument("count", CommandArgumentKind.Integer),
+            ]
+        ).Validate()
+    )
+);
+Check(
+    "a message argument must be required",
+    Throws<ArgumentException>(() =>
+        new CommandDefinition(
+            "raw",
+            "d",
+            Arguments: [new CommandArgument("args", CommandArgumentKind.Message, false)]
+        ).Validate()
+    )
+);
+var messageContext = new CommandContext(
+    new FakeSender(),
+    (name, kind) =>
+        name == "args" && kind == CommandArgumentKind.Message
+            ? "u:ProtonBot r:5 c:1,2,3"
+            : null,
+    _ => { }
+);
+Check(
+    "context reads a message argument",
+    messageContext.GetMessage("args") == "u:ProtonBot r:5 c:1,2,3"
+);
+Check(
+    "context rejects a message read as a string",
+    Throws<InvalidOperationException>(() => messageContext.GetString("args"))
+);
 var ran = 0;
 IPlayerView? seenPlayer = null;
 var registration = CommandExtension.Register(definition, context =>
@@ -805,6 +851,19 @@ var bedrock = new BedrockCommandService(
 Check("the bedrock adapter is available", bedrock.IsAvailable);
 bedrock.Attach();
 Check("the bedrock adapter installs the capture hook", bedrockDirector.CaptureCallback != 0);
+Check(
+    "bedrock rejects the message argument kind",
+    Throws<NotSupportedException>(() =>
+        bedrock.Register(
+            new CommandDefinition(
+                "raw",
+                "d",
+                Arguments: [new CommandArgument("args", CommandArgumentKind.Message)]
+            ),
+            _ => { }
+        )
+    )
+);
 
 var first = bedrock.Register(new CommandDefinition("first", "d"), _ => { });
 var second = bedrock.Register(
@@ -1238,6 +1297,21 @@ Check(
     EndstoneCommandService
         .BuildUsages("mixed", endstoneMixed)
         .SequenceEqual(["/mixed <count: int> <ratio: float> <force: int> [word: string]"])
+);
+var endstoneMessage = new CommandDefinition(
+    "raw",
+    "d",
+    Arguments:
+    [
+        new CommandArgument("limit", CommandArgumentKind.Integer),
+        new CommandArgument("args", CommandArgumentKind.Message),
+    ]
+);
+Check(
+    "endstone maps a message argument to the message usage type",
+    EndstoneCommandService
+        .BuildUsages("raw", endstoneMessage)
+        .SequenceEqual(["/raw <limit: int> <args: message>"])
 );
 Check(
     "endstone renders no usage without arguments",

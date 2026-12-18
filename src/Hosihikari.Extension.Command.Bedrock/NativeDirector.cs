@@ -265,6 +265,9 @@ internal sealed unsafe class NativeDirector : IDirector
             CommandArgumentKind.Boolean => KindBool,
             CommandArgumentKind.Float => KindFloat,
             CommandArgumentKind.String => KindString,
+            CommandArgumentKind.Message => throw new NotSupportedException(
+                "The Bedrock carrier does not support the Message argument kind."
+            ),
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown argument kind."),
         };
 }

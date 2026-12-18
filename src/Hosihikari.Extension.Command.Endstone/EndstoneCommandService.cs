@@ -200,6 +200,7 @@ internal sealed class EndstoneCommandService : ICommandService
                 CommandArgumentKind.Boolean => "int",
                 CommandArgumentKind.Float => "float",
                 CommandArgumentKind.String => "string",
+                CommandArgumentKind.Message => "message",
                 _ => throw new InvalidOperationException($"Unknown argument kind {argument.Kind}."),
             };
             var token = $"{argument.Name}: {type}";
@@ -302,6 +303,7 @@ internal sealed class EndstoneCommandService : ICommandService
             CommandArgumentKind.Float => float.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture),
             CommandArgumentKind.Boolean => text is "true" or "1",
             CommandArgumentKind.String => text,
+            CommandArgumentKind.Message => text,
             _ => throw new InvalidOperationException($"Unknown argument kind {argument.Kind}."),
         };
     }

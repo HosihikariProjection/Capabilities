@@ -18,4 +18,12 @@ public enum CommandArgumentKind
 
     /// <summary>A piece of text.</summary>
     String,
+
+    /// <summary>
+    /// Raw text reaching the end of the command line. Must be the last required argument; the
+    /// carrier passes the remainder as one string for the handler to split. Carriers without a
+    /// greedy-tail parameter reject this kind at registration with
+    /// <see cref="NotSupportedException"/> (Endstone maps it to its <c>message</c> parameter type).
+    /// </summary>
+    Message,
 }
