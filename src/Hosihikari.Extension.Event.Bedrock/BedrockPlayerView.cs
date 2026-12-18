@@ -32,6 +32,6 @@ internal sealed class BedrockPlayerView : IPlayerView
             );
         }
 
-        _player.sendMessage(message);
+        _player.displayClientMessage(message);
     }
 }

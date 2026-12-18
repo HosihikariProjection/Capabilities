@@ -16,7 +16,8 @@ through the player's native path. Endstone calls Idiomatic `Player.SendMessage`
 (`AsCommandSender().sendMessage` with a string variant, the same call
 `CommandSender.SendMessage` uses); LeviLamina calls `Player.sendMessage(string)` on the
 `InteropPlayer` the view resolved; self-hosted Bedrock calls the generated
-`Player.sendMessage(string)` on the borrowed player. `IPlayerView` carries a default member that
+`Player.displayClientMessage(string)` on the borrowed player (the pinned 1.21.3 surface leaves
+`sendMessage` as an unimplemented stub). `IPlayerView` carries a default member that
 validates the argument and throws `NotSupportedException`, so existing custom views stay source-
 and binary-compatible and fail loudly rather than dropping a line; the carrier views override
 it. The view is valid for the callback that produced it, and sending is synchronous on the

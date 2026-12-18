@@ -20,6 +20,6 @@ internal sealed class BedrockPlayerView(InteropPlayer player, string name) : IPl
     public void SendMessage(string message)
     {
         ArgumentNullException.ThrowIfNull(message);
-        player.sendMessage(message);
+        player.displayClientMessage(message);
     }
 }
