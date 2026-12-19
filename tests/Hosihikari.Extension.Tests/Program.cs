@@ -1790,6 +1790,436 @@ Check(
         );
     }
 
+    // Version 2 record layout and payload helpers.
+    Check("the Bedrock event record is 280 bytes", Marshal.SizeOf<NativeEvent>() == 280);
+    Check(
+        "the Bedrock event v2 fields start at offset 96",
+        Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.Killer)).ToInt32() == 96
+    );
+    Check(
+        "the Bedrock event world sits at offset 136",
+        Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.World)).ToInt32() == 136
+    );
+    Check(
+        "the Bedrock event block states sit at offset 184",
+        Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.BlockStates)).ToInt32() == 184
+    );
+    Check(
+        "the Bedrock event command sits at offset 264",
+        Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.Command)).ToInt32() == 264
+    );
+    Check(
+        "Bedrock block states parse bool/string/int values",
+        BedrockEventPayload.TryParseBlockStates(
+            "{\"facing\":\"north\",\"lit\":true,\"age\":3}",
+            out var parsedStates
+        )
+            && parsedStates.Count == 3
+            && parsedStates["facing"] is "north"
+            && parsedStates["lit"] is true
+            && parsedStates["age"] is 3
+    );
+    Check(
+        "Bedrock empty block states parse as empty",
+        BedrockEventPayload.TryParseBlockStates("{}", out var emptyStates)
+            && emptyStates.Count == 0
+    );
+    Check(
+        "Bedrock malformed block states are rejected",
+        !BedrockEventPayload.TryParseBlockStates("[1]", out _)
+            && !BedrockEventPayload.TryParseBlockStates("{\"a\":1.5}", out _)
+            && !BedrockEventPayload.TryParseBlockStates("not json", out _)
+    );
+    Check(
+        "Bedrock interact actions map one to one",
+        BedrockEventPayload.TryMapInteractAction(0, out var leftBlockAction)
+            && leftBlockAction == PlayerInteractAction.LeftClickBlock
+            && BedrockEventPayload.TryMapInteractAction(1, out var rightBlockAction)
+            && rightBlockAction == PlayerInteractAction.RightClickBlock
+            && BedrockEventPayload.TryMapInteractAction(2, out var leftAirAction)
+            && leftAirAction == PlayerInteractAction.LeftClickAir
+            && BedrockEventPayload.TryMapInteractAction(3, out var rightAirAction)
+            && rightAirAction == PlayerInteractAction.RightClickAir
+            && !BedrockEventPayload.TryMapInteractAction(4, out _)
+    );
+
+    // Block events: snapshots and cancel write-back.
+    var blockBreakEvent = new BedrockEvent
+    {
+        Kind = BedrockEventKind.BlockBreak,
+        Player = 0x5000,
+        Name = "Alex",
+        Xuid = "1",
+        World = "Overworld",
+        X = 10,
+        Y = 64,
+        Z = -3,
+        BlockType = "minecraft:stone",
+        BlockStates = "{\"age\":2,\"lit\":false}",
+    };
+    eventBridge.Emit(blockBreakEvent);
+    var blockBreakPublished = eventBus.Published.OfType<BlockBreakEvent>().Last();
+    Check(
+        "block break publishes the block snapshot",
+        blockBreakPublished.Player.Name == "Alex"
+            && blockBreakPublished.World == "Overworld"
+            && blockBreakPublished is { X: 10, Y: 64, Z: -3, BlockType: "minecraft:stone" }
+            && blockBreakPublished.BlockStates.Count == 2
+            && blockBreakPublished.BlockStates["age"] is 2
+            && blockBreakPublished.BlockStates["lit"] is false
+            && blockBreakPublished.BlockStatesJson == "{\"age\":2,\"lit\":false}"
+            && !blockBreakEvent.Cancelled
+    );
+    using (eventBus.Subscribe<BlockBreakEvent>(contract => contract.Cancel()))
+    {
+        var cancelledBreak = new BedrockEvent
+        {
+            Kind = BedrockEventKind.BlockBreak,
+            Player = 0x5000,
+            Name = "Alex",
+            Xuid = "1",
+            World = "Overworld",
+            X = 1,
+            Y = 2,
+            Z = 3,
+            BlockType = "minecraft:dirt",
+            BlockStates = "{}",
+        };
+        eventBridge.Emit(cancelledBreak);
+        Check("a cancelled block break is written back", cancelledBreak.Cancelled);
+    }
+
+    var blockPlaceEvent = new BedrockEvent
+    {
+        Kind = BedrockEventKind.BlockPlace,
+        Player = 0x5000,
+        Name = "Alex",
+        Xuid = "1",
+        World = "Nether",
+        X = 1,
+        Y = 2,
+        Z = 3,
+        BlockType = "minecraft:oak_log",
+        BlockStates = "{}",
+    };
+    eventBridge.Emit(blockPlaceEvent);
+    var blockPlacePublished = eventBus.Published.OfType<BlockPlaceEvent>().Last();
+    Check(
+        "block place publishes the block snapshot",
+        blockPlacePublished.World == "Nether"
+            && blockPlacePublished is { X: 1, Y: 2, Z: 3, BlockType: "minecraft:oak_log" }
+            && blockPlacePublished.BlockStates.Count == 0
+            && blockPlacePublished.BlockStatesJson is null
+            && !blockPlaceEvent.Cancelled
+    );
+    using (eventBus.Subscribe<BlockPlaceEvent>(contract => contract.Cancel()))
+    {
+        var cancelledPlace = new BedrockEvent
+        {
+            Kind = BedrockEventKind.BlockPlace,
+            Player = 0x5000,
+            Name = "Alex",
+            Xuid = "1",
+            World = "Nether",
+            X = 1,
+            Y = 2,
+            Z = 3,
+            BlockType = "minecraft:oak_log",
+            BlockStates = "{}",
+        };
+        eventBridge.Emit(cancelledPlace);
+        Check("a cancelled block place is written back", cancelledPlace.Cancelled);
+    }
+
+    // Interaction events: block and air shapes, cancel write-back and unknown actions.
+    var interactBlockEvent = new BedrockEvent
+    {
+        Kind = BedrockEventKind.PlayerInteract,
+        Player = 0x5000,
+        Name = "Alex",
+        Xuid = "1",
+        World = "TheEnd",
+        HasBlock = true,
+        InteractAction = 1,
+        X = 4,
+        Y = 5,
+        Z = 6,
+        BlockType = "minecraft:obsidian",
+        BlockStates = "{\"lit\":true}",
+    };
+    eventBridge.Emit(interactBlockEvent);
+    var interactBlockPublished = eventBus.Published.OfType<PlayerInteractEvent>().Last();
+    Check(
+        "a block interaction publishes the right-click snapshot",
+        interactBlockPublished.Action == PlayerInteractAction.RightClickBlock
+            && interactBlockPublished.HasBlock
+            && interactBlockPublished.World == "TheEnd"
+            && interactBlockPublished is { X: 4, Y: 5, Z: 6, BlockType: "minecraft:obsidian" }
+            && interactBlockPublished.BlockStates["lit"] is true
+            && !interactBlockEvent.Cancelled
+    );
+    var interactAirEvent = new BedrockEvent
+    {
+        Kind = BedrockEventKind.PlayerInteract,
+        Player = 0x5000,
+        Name = "Alex",
+        Xuid = "1",
+        World = "Overworld",
+        HasBlock = false,
+        InteractAction = 2,
+    };
+    eventBridge.Emit(interactAirEvent);
+    var interactAirPublished = eventBus.Published.OfType<PlayerInteractEvent>().Last();
+    Check(
+        "an air interaction publishes the air shape",
+        interactAirPublished.Action == PlayerInteractAction.LeftClickAir
+            && !interactAirPublished.HasBlock
+            && interactAirPublished.World == "Overworld"
+            && interactAirPublished is { X: 0, Y: 0, Z: 0, BlockType: "", BlockStatesJson: null }
+            && interactAirPublished.BlockStates.Count == 0
+    );
+    using (eventBus.Subscribe<PlayerInteractEvent>(contract => contract.Cancel()))
+    {
+        var cancelledInteract = new BedrockEvent
+        {
+            Kind = BedrockEventKind.PlayerInteract,
+            Player = 0x5000,
+            Name = "Alex",
+            Xuid = "1",
+            World = "Overworld",
+            HasBlock = false,
+            InteractAction = 3,
+        };
+        eventBridge.Emit(cancelledInteract);
+        Check("a cancelled interaction is written back", cancelledInteract.Cancelled);
+    }
+
+    var publishedBeforeUnknownAction = eventBus.Published.Count;
+    eventBridge.Emit(
+        new BedrockEvent
+        {
+            Kind = BedrockEventKind.PlayerInteract,
+            Player = 0x5000,
+            Name = "Alex",
+            Xuid = "1",
+            World = "Overworld",
+            InteractAction = 9,
+        }
+    );
+    Check(
+        "an unknown interaction action is ignored",
+        eventBus.Published.Count == publishedBeforeUnknownAction
+            && eventLogs.Any(line => line.Contains("interaction action", StringComparison.Ordinal))
+    );
+
+    // Command events: publish, cancel and rewrite write-back.
+    var bedrockCommandEvent = new BedrockEvent
+    {
+        Kind = BedrockEventKind.PlayerCommand,
+        Player = 0x5000,
+        Name = "Alex",
+        Xuid = "1",
+        Command = "say hi",
+        RewriteCapacity = 64,
+    };
+    eventBridge.Emit(bedrockCommandEvent);
+    var commandPublished = eventBus.Published.OfType<PlayerCommandEvent>().Last();
+    Check(
+        "a player command publishes the command line",
+        commandPublished.Player.Name == "Alex"
+            && commandPublished.Command == "say hi"
+            && !bedrockCommandEvent.Cancelled
+            && bedrockCommandEvent.RewrittenCommand is null
+    );
+    using (eventBus.Subscribe<PlayerCommandEvent>(contract => contract.Cancel()))
+    {
+        var cancelledCommand = new BedrockEvent
+        {
+            Kind = BedrockEventKind.PlayerCommand,
+            Player = 0x5000,
+            Name = "Alex",
+            Xuid = "1",
+            Command = "say hi",
+            RewriteCapacity = 64,
+        };
+        eventBridge.Emit(cancelledCommand);
+        Check(
+            "a cancelled command is written back",
+            cancelledCommand.Cancelled && cancelledCommand.RewrittenCommand is null
+        );
+    }
+    using (eventBus.Subscribe<PlayerCommandEvent>(contract => contract.Command = "say bye"))
+    {
+        var rewrittenCommand = new BedrockEvent
+        {
+            Kind = BedrockEventKind.PlayerCommand,
+            Player = 0x5000,
+            Name = "Alex",
+            Xuid = "1",
+            Command = "say hi",
+            RewriteCapacity = 64,
+        };
+        eventBridge.Emit(rewrittenCommand);
+        Check(
+            "a rewritten command is written back",
+            !rewrittenCommand.Cancelled && rewrittenCommand.RewrittenCommand == "say bye"
+        );
+    }
+    using (eventBus.Subscribe<PlayerCommandEvent>(contract => contract.Command = new string('x', 8)))
+    {
+        var oversizedCommand = new BedrockEvent
+        {
+            Kind = BedrockEventKind.PlayerCommand,
+            Player = 0x5000,
+            Name = "Alex",
+            Xuid = "1",
+            Command = "say hi",
+            RewriteCapacity = 4,
+        };
+        eventBridge.Emit(oversizedCommand);
+        Check(
+            "an oversized command rewrite falls back to allow",
+            !oversizedCommand.Cancelled && oversizedCommand.RewrittenCommand is null
+        );
+    }
+
+    // Death events: player and mob shapes with killer attribution.
+    eventBridge.Emit(
+        new BedrockEvent
+        {
+            Kind = BedrockEventKind.EntityDeath,
+            Player = 0x5000,
+            Name = "Alex",
+            Xuid = "1",
+            World = "Overworld",
+            X = 7,
+            Y = 65,
+            Z = 8,
+            IsPlayer = true,
+            EntityType = "minecraft:player",
+            DamageType = "entity_attack",
+            Killer = 0x6000,
+            KillerName = "Steve",
+            KillerXuid = "42",
+        }
+    );
+    var playerDeathPublished = eventBus.Published.OfType<EntityDeathEvent>().Last();
+    Check(
+        "a player death publishes the player and killer views",
+        playerDeathPublished.EntityType == "minecraft:player"
+            && playerDeathPublished.Player is { Name: "Alex", Xuid: "1" }
+            && playerDeathPublished.Player.NativeView is InteropPlayer diedPlayer
+            && diedPlayer.Handle == 0x5000
+            && playerDeathPublished.Killer is { Name: "Steve", Xuid: "42" }
+            && playerDeathPublished.Killer.NativeView is InteropPlayer killerPlayer
+            && killerPlayer.Handle == 0x6000
+            && playerDeathPublished.DamageType == "entity_attack"
+            && playerDeathPublished.World == "Overworld"
+            && playerDeathPublished is { X: 7, Y: 65, Z: 8 }
+    );
+    eventBridge.Emit(
+        new BedrockEvent
+        {
+            Kind = BedrockEventKind.EntityDeath,
+            World = "Nether",
+            X = 1,
+            Y = 2,
+            Z = 3,
+            IsPlayer = false,
+            EntityType = "minecraft:zombie",
+            DamageType = "fire",
+        }
+    );
+    var mobDeathPublished = eventBus.Published.OfType<EntityDeathEvent>().Last();
+    Check(
+        "a mob death leaves player and killer null",
+        mobDeathPublished.EntityType == "minecraft:zombie"
+            && mobDeathPublished.Player is null
+            && mobDeathPublished.Killer is null
+            && mobDeathPublished.DamageType == "fire"
+            && mobDeathPublished.World == "Nether"
+            && mobDeathPublished is { X: 1, Y: 2, Z: 3 }
+    );
+
+    // Drop and pickup events: publish and cancel write-back.
+    var dropEvent = new BedrockEvent
+    {
+        Kind = BedrockEventKind.PlayerDropItem,
+        Player = 0x5000,
+        Name = "Alex",
+        Xuid = "1",
+        World = "Overworld",
+        X = 11,
+        Y = 66,
+        Z = 12,
+        ItemType = "minecraft:diamond",
+        Amount = 3,
+    };
+    eventBridge.Emit(dropEvent);
+    var dropPublished = eventBus.Published.OfType<PlayerDropItemEvent>().Last();
+    Check(
+        "a drop publishes the item snapshot",
+        dropPublished.Player.Name == "Alex"
+            && dropPublished is { World: "Overworld", X: 11, Y: 66, Z: 12 }
+            && dropPublished.ItemType == "minecraft:diamond"
+            && dropPublished.Amount == 3
+            && !dropEvent.Cancelled
+    );
+    using (eventBus.Subscribe<PlayerDropItemEvent>(contract => contract.Cancel()))
+    {
+        var cancelledDrop = new BedrockEvent
+        {
+            Kind = BedrockEventKind.PlayerDropItem,
+            Player = 0x5000,
+            Name = "Alex",
+            Xuid = "1",
+            World = "Overworld",
+            ItemType = "minecraft:diamond",
+            Amount = 1,
+        };
+        eventBridge.Emit(cancelledDrop);
+        Check("a cancelled drop is written back", cancelledDrop.Cancelled);
+    }
+
+    var pickupEvent = new BedrockEvent
+    {
+        Kind = BedrockEventKind.PlayerPickupItem,
+        Player = 0x5000,
+        Name = "Alex",
+        Xuid = "1",
+        World = "Overworld",
+        X = 21,
+        Y = 67,
+        Z = 22,
+        ItemType = "minecraft:emerald",
+        Amount = 2,
+    };
+    eventBridge.Emit(pickupEvent);
+    var pickupPublished = eventBus.Published.OfType<PlayerPickupItemEvent>().Last();
+    Check(
+        "a pickup publishes the item snapshot",
+        pickupPublished.Player.Name == "Alex"
+            && pickupPublished is { World: "Overworld", X: 21, Y: 67, Z: 22 }
+            && pickupPublished.ItemType == "minecraft:emerald"
+            && pickupPublished.Amount == 2
+            && !pickupEvent.Cancelled
+    );
+    using (eventBus.Subscribe<PlayerPickupItemEvent>(contract => contract.Cancel()))
+    {
+        var cancelledPickup = new BedrockEvent
+        {
+            Kind = BedrockEventKind.PlayerPickupItem,
+            Player = 0x5000,
+            Name = "Alex",
+            Xuid = "1",
+            World = "Overworld",
+            ItemType = "minecraft:emerald",
+            Amount = 2,
+        };
+        eventBridge.Emit(cancelledPickup);
+        Check("a cancelled pickup is written back", cancelledPickup.Cancelled);
+    }
+
     // A throwing subscriber does not stop the others (the bus contract isolates handlers).
     var joinedAfterThrow = 0;
     var throwingJoin = eventBus.Subscribe<PlayerJoinEvent>(_ =>

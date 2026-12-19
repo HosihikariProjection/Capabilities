@@ -2,13 +2,14 @@ using System.Text;
 
 namespace Hosihikari.Extension.Event.Bedrock;
 
-/// <summary>The event capability over the self-hosted carrier's player hooks.</summary>
+/// <summary>The event capability over the self-hosted carrier's hooks.</summary>
 /// <remarks>
-/// Join and leave publish the matching contract events; chat publishes a cancellable
-/// <see cref="PlayerChatEvent"/> and turns the handler decision into the shim's action. Events
-/// dispatch synchronously on the server thread, inside the native handler, so handlers must not
-/// block and the player view is only valid for the callback. A rewrite that would not fit the
-/// shim's buffer falls back to the original message instead of being truncated.
+/// Join, leave, chat, block, interaction, command, death, drop and pickup events publish the
+/// matching contracts; cancellable contracts write the shim's cancel action back, and chat and
+/// command replacements travel through the shim's rewrite buffer. Events dispatch synchronously
+/// on the server thread, inside the native handler, so handlers must not block and the player
+/// view is only valid for the callback. A rewrite that would not fit the shim's buffer falls
+/// back to the original text instead of being truncated.
 /// </remarks>
 internal sealed class BedrockEventService
 {
@@ -96,6 +97,30 @@ internal sealed class BedrockEventService
                 case BedrockEventKind.Chat:
                     DispatchChat(source);
                     break;
+                case BedrockEventKind.BlockBreak:
+                    DispatchBlockBreak(source);
+                    break;
+                case BedrockEventKind.BlockPlace:
+                    DispatchBlockPlace(source);
+                    break;
+                case BedrockEventKind.PlayerInteract:
+                    DispatchPlayerInteract(source);
+                    break;
+                case BedrockEventKind.PlayerCommand:
+                    DispatchPlayerCommand(source);
+                    break;
+                case BedrockEventKind.EntityDeath:
+                    DispatchEntityDeath(source);
+                    break;
+                case BedrockEventKind.PlayerDropItem:
+                    DispatchPlayerDropItem(source);
+                    break;
+                case BedrockEventKind.PlayerPickupItem:
+                    DispatchPlayerPickupItem(source);
+                    break;
+                default:
+                    _log($"An unknown event kind was received: {(int)source.Kind}.");
+                    break;
             }
         }
         catch (Exception exception)
@@ -129,5 +154,171 @@ internal sealed class BedrockEventService
         }
 
         source.RewrittenMessage = contract.Message;
+    }
+
+    private void DispatchBlockBreak(BedrockEvent source)
+    {
+        var contract = new BlockBreakEvent(
+            new BedrockPlayerView(source),
+            source.World,
+            source.X,
+            source.Y,
+            source.Z,
+            source.BlockType,
+            ReadBlockStates(source)
+        );
+        _bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            source.Cancelled = true;
+        }
+    }
+
+    private void DispatchBlockPlace(BedrockEvent source)
+    {
+        var contract = new BlockPlaceEvent(
+            new BedrockPlayerView(source),
+            source.World,
+            source.X,
+            source.Y,
+            source.Z,
+            source.BlockType,
+            ReadBlockStates(source)
+        );
+        _bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            source.Cancelled = true;
+        }
+    }
+
+    private void DispatchPlayerInteract(BedrockEvent source)
+    {
+        if (!BedrockEventPayload.TryMapInteractAction(source.InteractAction, out var action))
+        {
+            _log($"An unknown interaction action was received: {source.InteractAction}.");
+            return;
+        }
+
+        var player = new BedrockPlayerView(source);
+        PlayerInteractEvent contract;
+        if (source.HasBlock)
+        {
+            contract = new PlayerInteractEvent(
+                player,
+                action,
+                source.World,
+                source.X,
+                source.Y,
+                source.Z,
+                source.BlockType,
+                ReadBlockStates(source)
+            );
+        }
+        else
+        {
+            contract = new PlayerInteractEvent(player, action, source.World);
+        }
+
+        _bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            source.Cancelled = true;
+        }
+    }
+
+    private void DispatchPlayerCommand(BedrockEvent source)
+    {
+        var contract = new PlayerCommandEvent(new BedrockPlayerView(source), source.Command);
+        _bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            source.Cancelled = true;
+            return;
+        }
+
+        if (string.Equals(contract.Command, source.Command, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var bytes = Encoding.UTF8.GetByteCount(contract.Command);
+        if (bytes == 0 || bytes > source.RewriteCapacity)
+        {
+            _log(
+                $"A command rewrite of {bytes} bytes was refused (capacity {source.RewriteCapacity}); the original command is kept."
+            );
+            return;
+        }
+
+        source.RewrittenCommand = contract.Command;
+    }
+
+    private void DispatchEntityDeath(BedrockEvent source)
+    {
+        var player = source.IsPlayer ? new BedrockPlayerView(source) : null;
+        var killer =
+            source.Killer == 0
+                ? null
+                : new BedrockPlayerView(source.Killer, source.KillerName, source.KillerXuid);
+        _bus.Publish(
+            new EntityDeathEvent(
+                source.EntityType,
+                player,
+                killer,
+                source.DamageType,
+                source.World,
+                source.X,
+                source.Y,
+                source.Z
+            )
+        );
+    }
+
+    private void DispatchPlayerDropItem(BedrockEvent source)
+    {
+        var contract = new PlayerDropItemEvent(
+            new BedrockPlayerView(source),
+            source.World,
+            source.X,
+            source.Y,
+            source.Z,
+            source.ItemType,
+            source.Amount
+        );
+        _bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            source.Cancelled = true;
+        }
+    }
+
+    private void DispatchPlayerPickupItem(BedrockEvent source)
+    {
+        var contract = new PlayerPickupItemEvent(
+            new BedrockPlayerView(source),
+            source.World,
+            source.X,
+            source.Y,
+            source.Z,
+            source.ItemType,
+            source.Amount
+        );
+        _bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            source.Cancelled = true;
+        }
+    }
+
+    private IReadOnlyDictionary<string, object>? ReadBlockStates(BedrockEvent source)
+    {
+        if (BedrockEventPayload.TryParseBlockStates(source.BlockStates, out var states))
+        {
+            return states;
+        }
+
+        _log("A block state payload could not be parsed; the event carries no block states.");
+        return null;
     }
 }

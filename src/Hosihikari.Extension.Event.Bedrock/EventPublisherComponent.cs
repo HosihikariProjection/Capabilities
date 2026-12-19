@@ -6,7 +6,7 @@ namespace Hosihikari.Extension.Event.Bedrock;
 
 /// <summary>Installs the event capability on the self-hosted Bedrock carrier.</summary>
 /// <remarks>
-/// Loads the shim beside this assembly and attaches the three player hooks. A missing shim or a
+/// Loads the shim beside this assembly and attaches the shim's event hooks. A missing shim or a
 /// failed attach logs and leaves the capability unavailable; startup never aborts on it. The
 /// host does not call <see cref="StopAsync"/> on every shutdown, so the load context's unload
 /// also detaches the hooks.
