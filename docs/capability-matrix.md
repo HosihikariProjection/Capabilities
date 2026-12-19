@@ -203,5 +203,14 @@ when cancelled, while `Player::take` raises the pickup event for item actors and
 when cancelled. Live drop/pickup triggers are left to Proton's smoke; the delivery smoke only
 proves the listeners register and the server still runs.
 
+The event catalog also carries the `ContainerTransactionEvent` contract (`Player`, `World`,
+container block `X`/`Y`/`Z`, `ItemType`, `Amount`, `ContainerType`, and
+`ContainerTransactionAction.Added`/`Removed` for player-to-container and container-to-player
+moves): a read-only observation published once per changed stack after a successful container
+block transaction, leaving inventory rearrangements, drops, pickups and crafting out. No carrier
+adapter publishes it yet; the Endstone source awaits native exposure of the completed
+`InventoryTransaction::executeFull` actions and container location, and the contract is shipped
+ahead so consumers can subscribe and test against it.
+
 An unavailable capability throws `CarrierCapabilityUnavailableException` from its entry point
 and reports `IsAvailable = false`; it never degrades silently.
