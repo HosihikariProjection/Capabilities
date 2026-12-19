@@ -279,6 +279,127 @@ Check(
         new PlayerPickupItemEvent(new FakePlayer(), "w", 0, 0, 0, null!, 1)
     )
 );
+
+// Container transactions are read-only observations, one event per changed stack.
+var containerAdded = new ContainerTransactionEvent(
+    new FakePlayer(),
+    "Overworld",
+    12,
+    65,
+    -4,
+    "minecraft:stone",
+    8,
+    ContainerTransactionAction.Added,
+    "minecraft:chest"
+);
+Check("container transaction keeps its player", containerAdded.Player.Name == "Steve");
+Check("container transaction keeps its world", containerAdded.World == "Overworld");
+Check(
+    "container transaction keeps its coordinates",
+    containerAdded.X == 12 && containerAdded.Y == 65 && containerAdded.Z == -4
+);
+Check("container transaction keeps its type", containerAdded.ItemType == "minecraft:stone");
+Check("container transaction keeps its amount", containerAdded.Amount == 8);
+Check("container transaction keeps its action", containerAdded.Action == ContainerTransactionAction.Added);
+Check("container transaction keeps its container type", containerAdded.ContainerType == "minecraft:chest");
+Check(
+    "container transaction is not cancellable",
+    containerAdded is ExtensionEvent
+        && !typeof(CancellableExtensionEvent).IsAssignableFrom(typeof(ContainerTransactionEvent))
+);
+var containerRemoved = new ContainerTransactionEvent(
+    new FakePlayer(),
+    "Nether",
+    1,
+    2,
+    3,
+    "minecraft:dirt",
+    2,
+    ContainerTransactionAction.Removed
+);
+Check(
+    "container transaction directions stay distinct",
+    containerRemoved.Action == ContainerTransactionAction.Removed
+        && (int)ContainerTransactionAction.Added == 0
+        && (int)ContainerTransactionAction.Removed == 1
+);
+Check("container transaction container type defaults to empty", containerRemoved.ContainerType == string.Empty);
+Check(
+    "container transaction rejects a null player",
+    Throws<ArgumentNullException>(() =>
+        new ContainerTransactionEvent(
+            null!,
+            "w",
+            0,
+            0,
+            0,
+            "minecraft:stone",
+            1,
+            ContainerTransactionAction.Added
+        )
+    )
+);
+Check(
+    "container transaction rejects a null world",
+    Throws<ArgumentNullException>(() =>
+        new ContainerTransactionEvent(
+            new FakePlayer(),
+            null!,
+            0,
+            0,
+            0,
+            "minecraft:stone",
+            1,
+            ContainerTransactionAction.Added
+        )
+    )
+);
+Check(
+    "container transaction rejects a null item type",
+    Throws<ArgumentNullException>(() =>
+        new ContainerTransactionEvent(
+            new FakePlayer(),
+            "w",
+            0,
+            0,
+            0,
+            null!,
+            1,
+            ContainerTransactionAction.Added
+        )
+    )
+);
+Check(
+    "container transaction rejects a null container type",
+    Throws<ArgumentNullException>(() =>
+        new ContainerTransactionEvent(
+            new FakePlayer(),
+            "w",
+            0,
+            0,
+            0,
+            "minecraft:stone",
+            1,
+            ContainerTransactionAction.Added,
+            null!
+        )
+    )
+);
+Check(
+    "container transaction rejects an unknown action",
+    Throws<ArgumentOutOfRangeException>(() =>
+        new ContainerTransactionEvent(
+            new FakePlayer(),
+            "w",
+            0,
+            0,
+            0,
+            "minecraft:stone",
+            1,
+            (ContainerTransactionAction)99
+        )
+    )
+);
 Check(
     "join rejects a null player",
     Throws<ArgumentNullException>(() => new PlayerJoinEvent(null!))
