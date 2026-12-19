@@ -1,11 +1,18 @@
 namespace Hosihikari.Extension.Event.Bedrock;
 
-/// <summary>The player event kinds the shim reports.</summary>
+/// <summary>The event kinds the shim reports.</summary>
 internal enum BedrockEventKind
 {
     Join = 0,
     Leave = 1,
     Chat = 2,
+    BlockBreak = 3,
+    BlockPlace = 4,
+    PlayerInteract = 5,
+    PlayerCommand = 6,
+    EntityDeath = 7,
+    PlayerDropItem = 8,
+    PlayerPickupItem = 9,
 }
 
 /// <summary>What the shim should do with the native handler call.</summary>
@@ -16,13 +23,13 @@ internal enum BedrockEventAction
     Rewrite = 2,
 }
 
-/// <summary>One decoded player event and the action the service chose for it.</summary>
+/// <summary>One decoded event and the action the service chose for it.</summary>
 internal sealed class BedrockEvent
 {
     /// <summary>Which event fired.</summary>
     public required BedrockEventKind Kind { get; init; }
 
-    /// <summary>The borrowed native player pointer, valid for the callback only.</summary>
+    /// <summary>The borrowed native player pointer, or zero when the event has none (mob death).</summary>
     public nint Player { get; init; }
 
     /// <summary>The player's name, as the server reports it.</summary>
@@ -34,20 +41,74 @@ internal sealed class BedrockEvent
     /// <summary>The chat message, for <see cref="BedrockEventKind.Chat"/> only.</summary>
     public string Message { get; init; } = string.Empty;
 
-    /// <summary>The native rewrite buffer's byte capacity, for chat only.</summary>
+    /// <summary>The native rewrite buffer's byte capacity, for chat and command only.</summary>
     public int RewriteCapacity { get; init; }
 
-    /// <summary>Set by the service when a handler cancelled a chat message.</summary>
+    /// <summary>Set by the service when a handler cancelled the event.</summary>
     public bool Cancelled { get; set; }
 
     /// <summary>Set by the service when a handler replaced a chat message.</summary>
     public string? RewrittenMessage { get; set; }
+
+    /// <summary>Set by the service when a handler replaced a command line.</summary>
+    public string? RewrittenCommand { get; set; }
+
+    /// <summary>The borrowed native killer player pointer, for death only; zero when none.</summary>
+    public nint Killer { get; init; }
+
+    /// <summary>The killer player's name, for death only; empty when none.</summary>
+    public string KillerName { get; init; } = string.Empty;
+
+    /// <summary>The killer player's Xbox user id, for death only; empty when none.</summary>
+    public string KillerXuid { get; init; } = string.Empty;
+
+    /// <summary>The world (dimension) name.</summary>
+    public string World { get; init; } = string.Empty;
+
+    /// <summary>The block or entity x coordinate.</summary>
+    public int X { get; init; }
+
+    /// <summary>The block or entity y coordinate.</summary>
+    public int Y { get; init; }
+
+    /// <summary>The block or entity z coordinate.</summary>
+    public int Z { get; init; }
+
+    /// <summary>The block's identifier, for block and block interaction events.</summary>
+    public string BlockType { get; init; } = string.Empty;
+
+    /// <summary>The block states as a JSON object, for block and block interaction events.</summary>
+    public string BlockStates { get; init; } = string.Empty;
+
+    /// <summary>The item's identifier, for drop and pickup events.</summary>
+    public string ItemType { get; init; } = string.Empty;
+
+    /// <summary>The item count, for drop and pickup events.</summary>
+    public int Amount { get; init; }
+
+    /// <summary>Whether an interaction targeted a block.</summary>
+    public bool HasBlock { get; init; }
+
+    /// <summary>The native interaction action value (0 left block, 1 right block, 2 left air, 3 right air).</summary>
+    public int InteractAction { get; init; }
+
+    /// <summary>Whether the dead entity is a player.</summary>
+    public bool IsPlayer { get; init; }
+
+    /// <summary>The dead entity's type identifier, for death only.</summary>
+    public string EntityType { get; init; } = string.Empty;
+
+    /// <summary>The damage type identifier, for death only.</summary>
+    public string DamageType { get; init; } = string.Empty;
+
+    /// <summary>The command line, for command events only.</summary>
+    public string Command { get; init; } = string.Empty;
 }
 
-/// <summary>The shim's player event exports, behind an interface so tests can fake them.</summary>
+/// <summary>The shim's event exports, behind an interface so tests can fake them.</summary>
 internal interface IBedrockEventBridge
 {
-    /// <summary>Installs the three hooks and registers the single sink; non-zero carries <see cref="LastError"/>.</summary>
+    /// <summary>Installs the hooks and registers the single sink; non-zero carries <see cref="LastError"/>.</summary>
     int Attach(Action<BedrockEvent> sink);
 
     /// <summary>Removes the hooks and waits for in-flight callbacks to leave.</summary>
