@@ -39,7 +39,7 @@ jobs:
         with:
           repository: HosihikariProjection/LeviLaminaBinding
           path: Binding.LeviLamina
-          ref: 56ab9ab548e32a055f01d632f68d8a9cf7e74fcb
+          ref: c86d5b107423c7bddbb48467c3c106484a9ba7d6
 
       # The self-hosted line: the singular-named surface with the command director exports.
       - name: Bedrock Interop

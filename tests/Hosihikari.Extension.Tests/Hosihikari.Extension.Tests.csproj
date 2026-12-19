@@ -9,8 +9,9 @@
   </PropertyGroup>
 
   <!-- Only the carrier-neutral contracts: the tests exercise the plugin-facing surface
-       without an adapter, which is also the "capability unavailable" path. The Bedrock adapter
-       and the Endstone adapter for its definition checks, which run without a live map. -->
+       without an adapter, which is also the "capability unavailable" path. The Bedrock adapter,
+       the Endstone adapter for its definition checks, and the LeviLamina adapter's mapping
+       helpers, which run without a live map. -->
   <ItemGroup>
     <ProjectReference Include="../../src/Hosihikari.Extension.Abstractions/Hosihikari.Extension.Abstractions.csproj" />
     <ProjectReference Include="../../src/Hosihikari.Extension.Async/Hosihikari.Extension.Async.csproj" />
@@ -21,6 +22,7 @@
     <ProjectReference Include="../../src/Hosihikari.Extension.Event/Hosihikari.Extension.Event.csproj" />
     <ProjectReference Include="../../src/Hosihikari.Extension.Event.Bedrock/Hosihikari.Extension.Event.Bedrock.csproj" />
     <ProjectReference Include="../../src/Hosihikari.Extension.Event.Endstone/Hosihikari.Extension.Event.Endstone.csproj" />
+    <ProjectReference Include="../../src/Hosihikari.Extension.Event.LeviLamina/Hosihikari.Extension.Event.LeviLamina.csproj" />
     <ProjectReference Include="../../src/Hosihikari.Extension.Hook/Hosihikari.Extension.Hook.csproj" />
     <ProjectReference Include="../../src/Hosihikari.Extension.Hook.Bedrock/Hosihikari.Extension.Hook.Bedrock.csproj" />
     <ProjectReference Include="../../src/Hosihikari.Extension.Hook.Endstone/Hosihikari.Extension.Hook.Endstone.csproj" />

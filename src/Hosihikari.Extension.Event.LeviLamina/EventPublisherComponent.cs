@@ -1,32 +1,75 @@
+using System.Runtime.InteropServices;
 using Hosihikari.Binding;
 using Hosihikari.Binding.Abi;
 using Hosihikari.Binding.LeviLamina;
 using Hosihikari.Carrier;
 using Hosihikari.Carrier.LeviLamina;
+using Hosihikari.Extension.Abstractions;
+using ContractBlockBreak = Hosihikari.Extension.Event.BlockBreakEvent;
+using ContractBlockPlace = Hosihikari.Extension.Event.BlockPlaceEvent;
 using ContractChat = Hosihikari.Extension.Event.PlayerChatEvent;
+using ContractCommand = Hosihikari.Extension.Event.PlayerCommandEvent;
+using ContractDeath = Hosihikari.Extension.Event.EntityDeathEvent;
+using ContractInteract = Hosihikari.Extension.Event.PlayerInteractEvent;
+using ContractInteractAction = Hosihikari.Extension.Event.PlayerInteractAction;
 using ContractJoin = Hosihikari.Extension.Event.PlayerJoinEvent;
 using ContractLeave = Hosihikari.Extension.Event.PlayerLeaveEvent;
+using ContractPickupItem = Hosihikari.Extension.Event.PlayerPickupItemEvent;
+using InteropActor = Hosihikari.Binding.LeviLamina.Interop.Actor;
+using InteropActorDamageSource = Hosihikari.Binding.LeviLamina.Interop.ActorDamageSource;
+using InteropActorUniqueID = Hosihikari.Binding.LeviLamina.Interop.ActorUniqueID;
 using InteropBus = Hosihikari.Binding.LeviLamina.Interop.ll.@event.EventBus;
 using InteropChat = Hosihikari.Binding.LeviLamina.Interop.ll.@event.PlayerChatEvent;
+using InteropCommandOriginType = Hosihikari.Binding.LeviLamina.Interop.CommandOriginType;
+using InteropDestroyBlock = Hosihikari.Binding.LeviLamina.Interop.ll.@event.PlayerDestroyBlockEvent;
 using InteropDisconnect = Hosihikari.Binding.LeviLamina.Interop.ll.@event.PlayerDisconnectEvent;
 using InteropEvent = Hosihikari.Binding.LeviLamina.Interop.ll.@event.Event;
 using InteropEventIdView = Hosihikari.Binding.LeviLamina.Interop.ll.@event.EventIdView;
+using InteropExecutingCommand = Hosihikari.Binding.LeviLamina.Interop.ll.@event.ExecutingCommandEvent;
+using InteropInteractBlock = Hosihikari.Binding.LeviLamina.Interop.ll.@event.PlayerInteractBlockEvent;
 using InteropJoin = Hosihikari.Binding.LeviLamina.Interop.ll.@event.PlayerJoinEvent;
+using InteropMobDie = Hosihikari.Binding.LeviLamina.Interop.ll.@event.MobDieEvent;
 using InteropNativeMod = Hosihikari.Binding.LeviLamina.Interop.ll.mod.NativeMod;
+using InteropPickUpItem = Hosihikari.Binding.LeviLamina.Interop.ll.@event.PlayerPickUpItemEvent;
+using InteropPlayer = Hosihikari.Binding.LeviLamina.Interop.Player;
+using InteropPlayerDie = Hosihikari.Binding.LeviLamina.Interop.ll.@event.PlayerDieEvent;
+using InteropPlacingBlock = Hosihikari.Binding.LeviLamina.Interop.ll.@event.PlayerPlacingBlockEvent;
+using InteropServerPlayer = Hosihikari.Binding.LeviLamina.Interop.ServerPlayer;
 
 namespace Hosihikari.Extension.Event.LeviLamina;
 
-/// <summary>Feeds the loader's player events into the framework bus.</summary>
+/// <summary>Feeds the loader's player, block, death and item events into the framework bus.</summary>
 /// <remarks>
 /// One native listener per event type; the listener is an <c>ll::event::ListenerBase</c> director
 /// whose <c>call</c> forwards the raw <c>Event*</c> back here. Every listener carries the carrier
 /// mod's handle — the loader locks it before accepting a registration — and the component drops
 /// them all on stop. Without a handle the component starts with no listeners rather than
 /// failing the boot.
+/// <para>
+/// The surface maps the loader's events onto the contracts as follows: join/disconnect/chat keep
+/// their existing wiring; <c>ExecutingCommandEvent</c> feeds <c>PlayerCommandEvent</c> for player
+/// origins; <c>PlayerDestroyBlockEvent</c> feeds <c>BlockBreakEvent</c>;
+/// <c>PlayerPlacingBlockEvent</c> feeds <c>BlockPlaceEvent</c>;
+/// <c>PlayerInteractBlockEvent</c> feeds <c>PlayerInteractEvent</c> as
+/// <c>RightClickBlock</c>; <c>MobDieEvent</c> and <c>PlayerDieEvent</c> feed
+/// <c>EntityDeathEvent</c>; and <c>PlayerPickUpItemEvent</c> feeds
+/// <c>PlayerPickupItemEvent</c>. <c>PlayerDropItemEvent</c> has no loader event on this line.
+/// </para>
+/// <para>
+/// Block snapshots on this carrier carry the block type only: the projected <c>Block</c> surface
+/// exposes no block-state enumeration, so the contracts' <c>BlockStates</c> are empty and
+/// <c>BlockStatesJson</c> is null. The block place snapshot's type comes from the item in the
+/// placing player's hand because the cancellable placing event carries only the position and
+/// face. Only right-click-on-block interactions exist on this carrier, so the air and left-click
+/// actions are never published. The killer view on a death event is resolved from the player
+/// registry remembered at join/disconnect, because the projected surface exposes no level lookup
+/// to turn a damage source's actor id into an actor.
+/// </para>
 /// </remarks>
 public sealed class EventPublisherComponent : ICarrierComponent
 {
     private readonly List<Listener> _listeners = [];
+    private readonly Dictionary<long, nint> _playerHandles = [];
     private IEventBus? _bus;
     private EventBus? _nativeBus;
     private SharedHandle? _mod;
@@ -57,12 +100,29 @@ public sealed class EventPublisherComponent : ICarrierComponent
         _bus = context.Events;
         _nativeBus = native;
 
+        void Listen(string eventName, Action<InteropEvent> handler) =>
+            _listeners.Add(Attach(eventName, scope, mod, handler));
+
         var (joinName, _) = InteropJoin.eventId();
-        _listeners.Add(Attach(joinName, scope, mod));
+        Listen(joinName, OnJoin);
         var (disconnectName, _) = InteropDisconnect.eventId();
-        _listeners.Add(Attach(disconnectName, scope, mod));
+        Listen(disconnectName, OnLeave);
         var (chatName, _) = InteropChat.eventId();
-        _listeners.Add(Attach(chatName, scope, mod));
+        Listen(chatName, OnChat);
+        var (commandName, _) = InteropExecutingCommand.eventId();
+        Listen(commandName, OnCommand);
+        var (destroyName, _) = InteropDestroyBlock.eventId();
+        Listen(destroyName, OnBlockBreak);
+        var (placingName, _) = InteropPlacingBlock.eventId();
+        Listen(placingName, OnBlockPlace);
+        var (interactName, _) = InteropInteractBlock.eventId();
+        Listen(interactName, OnPlayerInteract);
+        var (mobDeathName, _) = InteropMobDie.eventId();
+        Listen(mobDeathName, OnMobDie);
+        var (playerDeathName, _) = InteropPlayerDie.eventId();
+        Listen(playerDeathName, OnPlayerDie);
+        var (pickupName, _) = InteropPickUpItem.eventId();
+        Listen(pickupName, OnPlayerPickupItem);
 
         EventExtension.MarkAvailable();
         return ValueTask.CompletedTask;
@@ -77,6 +137,7 @@ public sealed class EventPublisherComponent : ICarrierComponent
         }
 
         _listeners.Clear();
+        _playerHandles.Clear();
         // After every director is released: the loader only held the mod through them.
         _mod?.Dispose();
         _mod = null;
@@ -102,7 +163,12 @@ public sealed class EventPublisherComponent : ICarrierComponent
             ?? throw new InvalidOperationException("The carrier mod could not be resolved.");
     }
 
-    private Listener Attach(string eventName, BindingScope scope, SharedHandle mod)
+    private Listener Attach(
+        string eventName,
+        BindingScope scope,
+        SharedHandle mod,
+        Action<InteropEvent> handler
+    )
     {
         var id =
             InteropEventIdView.Create(eventName)
@@ -110,45 +176,55 @@ public sealed class EventPublisherComponent : ICarrierComponent
                 $"Could not create the event id for {eventName}."
             );
 
-        var listener = new Listener(this, id, mod);
+        var listener = new Listener(id, mod, handler);
         listener.Attach(_nativeBus!);
         scope.Track(listener);
         return listener;
     }
 
-    /// <summary>Dispatches one raw event into the bus.</summary>
-    internal void Dispatch(InteropEvent native)
+    private void OnJoin(InteropEvent native)
     {
         var bus = _bus;
-        if (bus is null)
+        if (bus is null || native.TryAsPlayerJoinEvent() is not { } join)
         {
             return;
         }
 
-        if (native.TryAsPlayerJoinEvent() is { } join)
+        if (join.AsServerPlayerEvent()?.self() is not { } player)
         {
-            if (join.AsServerPlayerEvent()?.self() is { } player)
-            {
-                bus.Publish(new ContractJoin(new LeviLaminaPlayerView(player)));
-            }
-
             return;
         }
 
-        if (native.TryAsPlayerDisconnectEvent() is { } disconnect)
-        {
-            if (disconnect.AsServerPlayerEvent()?.self() is { } player)
-            {
-                bus.Publish(new ContractLeave(new LeviLaminaPlayerView(player)));
-            }
+        bus.Publish(new ContractJoin(new LeviLaminaPlayerView(player)));
+        RememberPlayer(player);
+    }
 
+    private void OnLeave(InteropEvent native)
+    {
+        var bus = _bus;
+        if (bus is null || native.TryAsPlayerDisconnectEvent() is not { } disconnect)
+        {
             return;
         }
 
-        if (native.TryAsPlayerChatEvent() is { } chat)
+        if (disconnect.AsServerPlayerEvent()?.self() is not { } player)
         {
-            DispatchChat(bus, chat);
+            return;
         }
+
+        bus.Publish(new ContractLeave(new LeviLaminaPlayerView(player)));
+        ForgetPlayer(player);
+    }
+
+    private void OnChat(InteropEvent native)
+    {
+        var bus = _bus;
+        if (bus is null || native.TryAsPlayerChatEvent() is not { } chat)
+        {
+            return;
+        }
+
+        DispatchChat(bus, chat);
     }
 
     private static void DispatchChat(IEventBus bus, InteropChat chat)
@@ -181,6 +257,386 @@ public sealed class EventPublisherComponent : ICarrierComponent
         if (cancelled)
         {
             chat.AsCancellable_ll__event__ServerPlayerEvent_()?.cancel();
+        }
+    }
+
+    private void OnCommand(InteropEvent native)
+    {
+        var bus = _bus;
+        if (bus is null || native.TryAsExecutingCommandEvent() is not { } executing)
+        {
+            return;
+        }
+
+        var context = executing.commandContext();
+        var origin = context?.mOrigin;
+        if (context is null || origin is null)
+        {
+            return;
+        }
+
+        if (origin.getOriginType() != (byte)InteropCommandOriginType.Player)
+        {
+            return;
+        }
+
+        if (origin.getEntity()?.TryAsPlayer() is not { } player)
+        {
+            return;
+        }
+
+        var sent = context.mCommand;
+        var contract = new ContractCommand(new LeviLaminaPlayerView(player), sent);
+        bus.Publish(contract);
+        if (!string.Equals(contract.Command, sent, StringComparison.Ordinal))
+        {
+            context.mCommand = contract.Command;
+        }
+
+        if (contract.IsCancelled)
+        {
+            executing.AsCancellable_ll__event__ExecuteCommandEvent_()?.cancel();
+        }
+    }
+
+    private void OnBlockBreak(InteropEvent native)
+    {
+        var bus = _bus;
+        if (bus is null || native.TryAsPlayerDestroyBlockEvent() is not { } destroy)
+        {
+            return;
+        }
+
+        var player = destroy.AsPlayerEvent()?.self();
+        var pos = destroy.pos();
+        if (player is null || pos is null)
+        {
+            return;
+        }
+
+        var actor = player.AsActor();
+        var blockType =
+            actor?.getDimensionBlockSource()?._getBlock(pos)?.getTypeName() ?? string.Empty;
+        var contract = new ContractBlockBreak(
+            new LeviLaminaPlayerView(player),
+            ReadWorld(actor),
+            pos.x,
+            pos.y,
+            pos.z,
+            blockType
+        );
+        bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            destroy.AsCancellable_ll__event__PlayerLeftClickEvent_()?.cancel();
+        }
+    }
+
+    private void OnBlockPlace(InteropEvent native)
+    {
+        var bus = _bus;
+        if (bus is null || native.TryAsPlayerPlacingBlockEvent() is not { } placing)
+        {
+            return;
+        }
+
+        var player = placing.AsPlayerEvent()?.self();
+        var pos = placing.AsPlayerPlaceBlockEvent()?.pos();
+        if (player is null || pos is null)
+        {
+            return;
+        }
+
+        var blockType =
+            player.getCarriedItem()?.AsItemStackBase()?.getTypeName() ?? string.Empty;
+        var contract = new ContractBlockPlace(
+            new LeviLaminaPlayerView(player),
+            ReadWorld(player.AsActor()),
+            pos.x,
+            pos.y,
+            pos.z,
+            blockType
+        );
+        bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            placing.AsCancellable_ll__event__PlayerPlaceBlockEvent_()?.cancel();
+        }
+    }
+
+    private void OnPlayerInteract(InteropEvent native)
+    {
+        var bus = _bus;
+        if (bus is null || native.TryAsPlayerInteractBlockEvent() is not { } interact)
+        {
+            return;
+        }
+
+        var player = interact.AsPlayerEvent()?.self();
+        var pos = interact.blockPos();
+        if (player is null || pos is null)
+        {
+            return;
+        }
+
+        var actor = player.AsActor();
+        var block = interact.block() ?? actor?.getDimensionBlockSource()?._getBlock(pos);
+        var contract = new ContractInteract(
+            new LeviLaminaPlayerView(player),
+            ContractInteractAction.RightClickBlock,
+            ReadWorld(actor),
+            pos.x,
+            pos.y,
+            pos.z,
+            block?.getTypeName() ?? string.Empty
+        );
+        bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            interact.AsCancellable_ll__event__PlayerRightClickEvent_()?.cancel();
+        }
+    }
+
+    private void OnMobDie(InteropEvent native)
+    {
+        var bus = _bus;
+        if (bus is null || native.TryAsMobDieEvent() is not { } die)
+        {
+            return;
+        }
+
+        var actor = die.AsMobEvent()?.self()?.AsActor();
+        if (actor is null)
+        {
+            return;
+        }
+
+        var entityType = actor.getTypeName();
+        if (string.Equals(entityType, "minecraft:player", StringComparison.Ordinal))
+        {
+            // A player death is published from PlayerDieEvent; skipping it here keeps a
+            // Player::$die call that also reaches Mob::$die from publishing twice.
+            return;
+        }
+
+        var source = die.source();
+        var (world, x, y, z) = ReadPosition(actor);
+        bus.Publish(
+            new ContractDeath(
+                entityType,
+                null,
+                KillerView(source),
+                LeviLaminaEventMapping.DamageTypeName(source),
+                world,
+                x,
+                y,
+                z
+            )
+        );
+    }
+
+    private void OnPlayerDie(InteropEvent native)
+    {
+        var bus = _bus;
+        if (bus is null || native.TryAsPlayerDieEvent() is not { } die)
+        {
+            return;
+        }
+
+        if (die.AsPlayerEvent()?.self() is not { } player)
+        {
+            return;
+        }
+
+        var actor = player.AsActor();
+        var source = die.source();
+        var (world, x, y, z) = ReadPosition(actor);
+        bus.Publish(
+            new ContractDeath(
+                actor?.getTypeName() ?? "minecraft:player",
+                new LeviLaminaPlayerView(player),
+                KillerView(source),
+                LeviLaminaEventMapping.DamageTypeName(source),
+                world,
+                x,
+                y,
+                z
+            )
+        );
+    }
+
+    private void OnPlayerPickupItem(InteropEvent native)
+    {
+        var bus = _bus;
+        if (bus is null || native.TryAsPlayerPickUpItemEvent() is not { } pickup)
+        {
+            return;
+        }
+
+        if (pickup.AsPlayerEvent()?.self() is not { } player)
+        {
+            return;
+        }
+
+        var item = pickup.itemActor()?.item_38412bc0()?.AsItemStackBase();
+        if (item is null)
+        {
+            return;
+        }
+
+        var itemType = item.getTypeName();
+        var amount = (int)item.mCount;
+        // `orgCount()` returns a reference to the event's int; the shim hands over its address.
+        if (pickup.orgCount() is { } countPointer && countPointer != 0)
+        {
+            amount = Marshal.ReadInt32(countPointer);
+        }
+
+        var (world, x, y, z) = ReadPosition(player.AsActor());
+        var contract = new ContractPickupItem(
+            new LeviLaminaPlayerView(player),
+            world,
+            x,
+            y,
+            z,
+            itemType,
+            amount
+        );
+        bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            pickup.AsCancellable_ll__event__PlayerEvent_()?.cancel();
+        }
+    }
+
+    private void RememberPlayer(InteropServerPlayer serverPlayer)
+    {
+        var player = serverPlayer.AsPlayer();
+        if (player is null || player.Handle == 0)
+        {
+            return;
+        }
+
+        if (TryGetUniqueId(player.AsActor()) is { } uniqueId)
+        {
+            _playerHandles[uniqueId] = player.Handle;
+        }
+    }
+
+    private void ForgetPlayer(InteropServerPlayer serverPlayer)
+    {
+        var player = serverPlayer.AsPlayer();
+        if (player is null)
+        {
+            return;
+        }
+
+        if (TryGetUniqueId(player.AsActor()) is { } uniqueId)
+        {
+            _playerHandles.Remove(uniqueId);
+            return;
+        }
+
+        long? stale = null;
+        foreach (var pair in _playerHandles)
+        {
+            if (pair.Value == player.Handle)
+            {
+                stale = pair.Key;
+                break;
+            }
+        }
+
+        if (stale is { } key)
+        {
+            _playerHandles.Remove(key);
+        }
+    }
+
+    private static long? TryGetUniqueId(InteropActor? actor)
+    {
+        if (actor is null)
+        {
+            return null;
+        }
+
+        var uniqueId = actor.getOrCreateUniqueID();
+        return uniqueId is null ? null : uniqueId.rawID;
+    }
+
+    private IPlayerView? KillerView(InteropActorDamageSource? source)
+    {
+        if (source is null)
+        {
+            return null;
+        }
+
+        // Prefer the attributed actor (a projectile's shooter) and fall back to the direct
+        // damaging actor, matching the Endstone adapter's DamageSource.Actor / DamagingActor
+        // preference. Both lookups allocate an ActorUniqueID copy that is released here.
+        return ResolvePlayerView(source._getEntityUniqueID())
+            ?? ResolvePlayerView(source._getDamagingEntityUniqueID());
+    }
+
+    private IPlayerView? ResolvePlayerView(InteropActorUniqueID? uniqueId)
+    {
+        if (uniqueId is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            if (!_playerHandles.TryGetValue(uniqueId.rawID, out var handle) || handle == 0)
+            {
+                return null;
+            }
+
+            return new LeviLaminaPlayerView(InteropPlayer.Borrow(handle));
+        }
+        finally
+        {
+            uniqueId.Dispose();
+        }
+    }
+
+    private static (string World, int X, int Y, int Z) ReadPosition(InteropActor? actor)
+    {
+        if (actor is null)
+        {
+            return (string.Empty, 0, 0, 0);
+        }
+
+        var world = ReadWorld(actor);
+        var pos = actor.getPosition();
+        if (pos is null)
+        {
+            return (world, 0, 0, 0);
+        }
+
+        return (world, (int)Math.Floor(pos.x), (int)Math.Floor(pos.y), (int)Math.Floor(pos.z));
+    }
+
+    private static string ReadWorld(InteropActor? actor)
+    {
+        if (actor is null)
+        {
+            return string.Empty;
+        }
+
+        var dimension = actor.getDimensionId();
+        if (dimension is null)
+        {
+            return string.Empty;
+        }
+
+        try
+        {
+            return LeviLaminaEventMapping.WorldName(dimension.mValue);
+        }
+        finally
+        {
+            dimension.Dispose();
         }
     }
 }

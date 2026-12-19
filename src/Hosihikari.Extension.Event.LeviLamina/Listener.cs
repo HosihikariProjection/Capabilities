@@ -17,7 +17,7 @@ namespace Hosihikari.Extension.Event.LeviLamina;
 /// </remarks>
 internal sealed unsafe class Listener : IDisposable
 {
-    private readonly EventPublisherComponent _owner;
+    private readonly Action<InteropEvent> _handler;
     private readonly InteropEventIdView _id;
     private readonly SharedHandle _mod;
     private readonly GCHandle _self;
@@ -25,11 +25,11 @@ internal sealed unsafe class Listener : IDisposable
     private SharedHandle? _director;
     private bool _attached;
 
-    internal Listener(EventPublisherComponent owner, InteropEventIdView id, SharedHandle mod)
+    internal Listener(InteropEventIdView id, SharedHandle mod, Action<InteropEvent> handler)
     {
-        _owner = owner;
         _id = id;
         _mod = mod;
+        _handler = handler;
         _self = GCHandle.Alloc(this);
     }
 
@@ -65,7 +65,7 @@ internal sealed unsafe class Listener : IDisposable
         var native = InteropEvent.Borrow(eventPointer);
         try
         {
-            _owner.Dispatch(native);
+            _handler(native);
         }
         finally
         {
