@@ -10,6 +10,7 @@ using Hosihikari.Extension.Command.Bedrock;
 using Hosihikari.Extension.Command.Endstone;
 using Hosihikari.Extension.Event;
 using Hosihikari.Extension.Event.Bedrock;
+using Hosihikari.Extension.Event.LeviLamina;
 using Hosihikari.Extension.Hook;
 using Hosihikari.Extension.Hook.Endstone;
 using Hosihikari.Extension.UI;
@@ -1860,6 +1861,41 @@ Check(
         refusedMessage.Contains("hook refused", StringComparison.Ordinal)
     );
     Check("a failed event attach leaves the capability unavailable", !EventExtension.IsAvailable);
+}
+
+// LeviLamina event mapping: the adapter reports the same world and damage-type strings as the
+// Endstone carrier for the shared native values.
+{
+    Check(
+        "LL world maps the vanilla dimensions",
+        LeviLaminaEventMapping.WorldName(0) == "Overworld"
+            && LeviLaminaEventMapping.WorldName(1) == "Nether"
+            && LeviLaminaEventMapping.WorldName(2) == "TheEnd"
+    );
+    Check("LL world keeps an unknown dimension id", LeviLaminaEventMapping.WorldName(7) == "7");
+    Check(
+        "LL damage causes map to snake_case",
+        LeviLaminaEventMapping.DamageTypeName(-1) == "none"
+            && LeviLaminaEventMapping.DamageTypeName(2) == "entity_attack"
+            && LeviLaminaEventMapping.DamageTypeName(7) == "fire_tick"
+            && LeviLaminaEventMapping.DamageTypeName(13) == "self_destruct"
+            && LeviLaminaEventMapping.DamageTypeName(34) == "mace_smash"
+            && LeviLaminaEventMapping.DamageTypeName(35) == "all"
+    );
+    var unmappedCauses = 0;
+    for (var cause = -1; cause <= 35; cause++)
+    {
+        if (LeviLaminaEventMapping.DamageTypeName(cause).Length == 0)
+        {
+            unmappedCauses++;
+        }
+    }
+
+    Check("LL maps every defined damage cause", unmappedCauses == 0);
+    Check(
+        "LL damage cause keeps unknown values empty",
+        LeviLaminaEventMapping.DamageTypeName(99) == string.Empty
+    );
 }
 
 _ = first;
