@@ -9,11 +9,17 @@ internal sealed class BedrockPlayerView : IPlayerView
     private readonly InteropPlayer? _player;
 
     internal BedrockPlayerView(BedrockEvent source)
+        : this(
+            (source ?? throw new ArgumentNullException(nameof(source))).Player,
+            source.Name,
+            source.Xuid
+        ) { }
+
+    internal BedrockPlayerView(nint player, string name, string xuid)
     {
-        ArgumentNullException.ThrowIfNull(source);
-        Name = source.Name;
-        Xuid = source.Xuid;
-        _player = source.Player == 0 ? null : InteropPlayer.Borrow(source.Player);
+        Name = name;
+        Xuid = xuid;
+        _player = player == 0 ? null : InteropPlayer.Borrow(player);
     }
 
     public string Name { get; }

@@ -5,13 +5,18 @@ using Hosihikari.Binding.Bedrock.Interop;
 
 namespace Hosihikari.Extension.Event.Bedrock;
 
-/// <summary>The shim's player event exports over the library loaded for this assembly.</summary>
+/// <summary>The shim's event exports over the library loaded for this assembly.</summary>
 /// <remarks>
 /// The shim carries the binding table too, so <see cref="NativeMethods.Load"/> runs first. The
 /// library stays loaded for the process: hooks jump into it and must never outlive it. The
 /// reverse entry decodes the native record, hands it to the service sink, and writes the chosen
 /// action (and rewrite bytes) back into the native record. Every failure inside the entry is
 /// logged and leaves the action at allow; no managed exception crosses into the game.
+/// <para>
+/// Version 2 appends the block, interaction, command, death and item fields after the 96-byte
+/// version 1 prefix. A version 1 shim is still accepted for join/leave/chat; the appended fields
+/// stay at their defaults and kinds 3-9 never arrive from it.
+/// </para>
 /// </remarks>
 internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
 {
@@ -22,7 +27,8 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
     private const string DetachExport = "hosihikari_bedrock_event_detach";
     private const string LastErrorExport = "hosihikari_bedrock_event_last_error";
 
-    private const uint EventVersion = 1;
+    private const uint EventVersion = 2;
+    private const uint Version1Size = 96;
 
     private readonly nint _library;
     private readonly Action<string> _log;
@@ -144,7 +150,13 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
         native->RewriteSize = 0;
         try
         {
-            if (native->Size < (uint)sizeof(NativeEvent) || native->Version != EventVersion)
+            if (native->Size < Version1Size || native->Version < 1 || native->Version > EventVersion)
+            {
+                return;
+            }
+
+            var hasAppended = native->Version >= 2;
+            if (hasAppended && native->Size < (uint)sizeof(NativeEvent))
             {
                 return;
             }
@@ -156,31 +168,142 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
             }
 
             var kind = (BedrockEventKind)native->Kind;
-            var rewriteCapacity =
-                native->RewriteCapacity > int.MaxValue ? int.MaxValue : (int)native->RewriteCapacity;
             var isChat = kind == BedrockEventKind.Chat;
+            var isCommand = kind == BedrockEventKind.PlayerCommand;
+            var rewriteCapacity =
+                (isChat || isCommand) && native->Rewrite != 0
+                    ? (
+                        native->RewriteCapacity > int.MaxValue
+                            ? int.MaxValue
+                            : (int)native->RewriteCapacity
+                    )
+                    : 0;
+            var message = isChat ? Decode(native->Message) : string.Empty;
+
+            var killer = (nint)0;
+            var killerName = string.Empty;
+            var killerXuid = string.Empty;
+            var world = string.Empty;
+            var x = 0;
+            var y = 0;
+            var z = 0;
+            var blockType = string.Empty;
+            var blockStates = string.Empty;
+            var itemType = string.Empty;
+            var amount = 0;
+            var hasBlock = false;
+            var interactAction = 0;
+            var isPlayer = false;
+            var entityType = string.Empty;
+            var damageType = string.Empty;
+            var command = string.Empty;
+            if (hasAppended)
+            {
+                switch (kind)
+                {
+                    case BedrockEventKind.BlockBreak:
+                    case BedrockEventKind.BlockPlace:
+                        world = Decode(native->World);
+                        x = native->X;
+                        y = native->Y;
+                        z = native->Z;
+                        blockType = Decode(native->BlockType);
+                        blockStates = Decode(native->BlockStates);
+                        break;
+                    case BedrockEventKind.PlayerInteract:
+                        world = Decode(native->World);
+                        x = native->X;
+                        y = native->Y;
+                        z = native->Z;
+                        hasBlock = native->HasBlock != 0;
+                        interactAction = native->InteractAction;
+                        if (hasBlock)
+                        {
+                            blockType = Decode(native->BlockType);
+                            blockStates = Decode(native->BlockStates);
+                        }
+
+                        break;
+                    case BedrockEventKind.PlayerCommand:
+                        command = Decode(native->Command);
+                        break;
+                    case BedrockEventKind.EntityDeath:
+                        killer = native->Killer;
+                        if (killer != 0)
+                        {
+                            killerName = Decode(native->KillerName);
+                            killerXuid = Decode(native->KillerXuid);
+                        }
+
+                        world = Decode(native->World);
+                        x = native->X;
+                        y = native->Y;
+                        z = native->Z;
+                        isPlayer = native->IsPlayer != 0;
+                        entityType = Decode(native->EntityType);
+                        damageType = Decode(native->DamageType);
+                        break;
+                    case BedrockEventKind.PlayerDropItem:
+                    case BedrockEventKind.PlayerPickupItem:
+                        world = Decode(native->World);
+                        x = native->X;
+                        y = native->Y;
+                        z = native->Z;
+                        itemType = Decode(native->ItemType);
+                        amount = native->Amount;
+                        break;
+                }
+            }
+
             var decoded = new BedrockEvent
             {
                 Kind = kind,
                 Player = native->Player,
                 Name = Decode(native->Name),
                 Xuid = Decode(native->Xuid),
-                Message = isChat ? Decode(native->Message) : string.Empty,
-                RewriteCapacity = isChat && native->Rewrite != 0 ? rewriteCapacity : 0,
+                Message = message,
+                RewriteCapacity = rewriteCapacity,
+                Killer = killer,
+                KillerName = killerName,
+                KillerXuid = killerXuid,
+                World = world,
+                X = x,
+                Y = y,
+                Z = z,
+                BlockType = blockType,
+                BlockStates = blockStates,
+                ItemType = itemType,
+                Amount = amount,
+                HasBlock = hasBlock,
+                InteractAction = interactAction,
+                IsPlayer = isPlayer,
+                EntityType = entityType,
+                DamageType = damageType,
+                Command = command,
             };
             sink(decoded);
-            if (!isChat)
-            {
-                return;
-            }
 
-            if (decoded.Cancelled)
+            var supportsCancel =
+                kind
+                is BedrockEventKind.Chat
+                    or BedrockEventKind.BlockBreak
+                    or BedrockEventKind.BlockPlace
+                    or BedrockEventKind.PlayerInteract
+                    or BedrockEventKind.PlayerCommand
+                    or BedrockEventKind.PlayerDropItem
+                    or BedrockEventKind.PlayerPickupItem;
+            if (supportsCancel && decoded.Cancelled)
             {
                 native->Action = (int)BedrockEventAction.Cancel;
                 return;
             }
 
-            var rewritten = decoded.RewrittenMessage;
+            if (!isChat && !isCommand)
+            {
+                return;
+            }
+
+            var rewritten = isChat ? decoded.RewrittenMessage : decoded.RewrittenCommand;
             if (rewritten is null)
             {
                 return;
@@ -188,7 +311,9 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
 
             if (native->Rewrite == 0 || native->RewriteCapacity == 0)
             {
-                _log("A chat rewrite was refused: the shim supplied no rewrite buffer.");
+                _log(
+                    $"A {(isChat ? "chat" : "command")} rewrite was refused: the shim supplied no rewrite buffer."
+                );
                 return;
             }
 
@@ -196,7 +321,7 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
             if (count == 0 || (nuint)count > native->RewriteCapacity)
             {
                 _log(
-                    $"A chat rewrite of {count} bytes was refused (capacity {native->RewriteCapacity}); the original message is kept."
+                    $"A {(isChat ? "chat" : "command")} rewrite of {count} bytes was refused (capacity {native->RewriteCapacity}); the original {(isChat ? "message" : "command")} is kept."
                 );
                 return;
             }
@@ -239,6 +364,7 @@ internal struct NativeStringView
 [StructLayout(LayoutKind.Sequential)]
 internal struct NativeEvent
 {
+    // Version 1 prefix (96 bytes). Fields keep their version 1 offsets and meaning.
     public uint Size;
     public uint Version;
     public int Kind;
@@ -250,4 +376,23 @@ internal struct NativeEvent
     public nint Rewrite;
     public nuint RewriteCapacity;
     public nuint RewriteSize;
+
+    // Version 2 additions, in declaration order at the tail of the version 1 record.
+    public nint Killer;
+    public NativeStringView KillerName;
+    public NativeStringView KillerXuid;
+    public NativeStringView World;
+    public int X;
+    public int Y;
+    public int Z;
+    public NativeStringView BlockType;
+    public NativeStringView BlockStates;
+    public NativeStringView ItemType;
+    public int Amount;
+    public int HasBlock;
+    public int InteractAction;
+    public int IsPlayer;
+    public NativeStringView EntityType;
+    public NativeStringView DamageType;
+    public NativeStringView Command;
 }
