@@ -16,12 +16,15 @@ using ContractJoin = Hosihikari.Extension.Event.PlayerJoinEvent;
 using ContractLeave = Hosihikari.Extension.Event.PlayerLeaveEvent;
 using ContractPickupItem = Hosihikari.Extension.Event.PlayerPickupItemEvent;
 using InteropPlugin = Hosihikari.Binding.Endstone.Interop.endstone.Plugin;
+using InteropPlayer = Hosihikari.Binding.Endstone.Interop.endstone.Player;
 using NativeEvent = Hosihikari.Binding.Endstone.Event;
 using NativeInteractAction = Hosihikari.Binding.Endstone.PlayerInteractAction;
 
 namespace Hosihikari.Extension.Event.Endstone;
 
-/// <summary>Feeds the carrier's player, block, death and item events into the framework bus.</summary>
+/// <summary>
+/// Feeds the carrier's player, block, death, item and container events into the framework bus.
+/// </summary>
 /// <remarks>
 /// The carrier package injects the host plugin handle; without it the component starts with no
 /// listeners instead of failing the boot. There is no per-subscription unregister call: stopping
@@ -32,6 +35,11 @@ namespace Hosihikari.Extension.Event.Endstone;
 /// rejection — so the listeners are registered through a <see cref="PluginEnableGate"/> and the
 /// capability is marked available only afterwards. Marking it earlier would tell plugins events
 /// are coming when nothing is attached.
+/// </para>
+/// <para>
+/// Container transactions arrive through the shim's container bridge rather than the loader event
+/// bus: the bridge is attached after the listeners register and detached on stop. A failed
+/// attach is logged and leaves the other events available.
 /// </para>
 /// <para>
 /// On Endstone 0.11.16 the native <c>ActorDeathEvent</c> is driven by <c>ActorKilledEvent</c>,
@@ -52,6 +60,7 @@ public sealed class EventPublisherComponent : ICarrierComponent
     private Plugin? _plugin;
     private ILogger? _logger;
     private PluginEnableGate? _gate;
+    private EndstoneContainerService? _containerService;
 
     /// <inheritdoc/>
     public ValueTask StartAsync(ICarrierComponentContext context, CancellationToken token)
@@ -84,6 +93,9 @@ public sealed class EventPublisherComponent : ICarrierComponent
     {
         _gate?.Dispose();
         _gate = null;
+
+        _containerService?.Stop();
+        _containerService = null;
 
         foreach (var subscription in _subscriptions)
         {
@@ -147,6 +159,7 @@ public sealed class EventPublisherComponent : ICarrierComponent
             _subscriptions.Add(
                 EventBus.Register(plugin, "PlayerPickupItemEvent", OnPlayerPickupItem, scope: scope)
             );
+            StartContainer();
             EventExtension.MarkAvailable();
         }
         catch (Exception exception)
@@ -158,6 +171,114 @@ public sealed class EventPublisherComponent : ICarrierComponent
             }
 
             _subscriptions.Clear();
+        }
+    }
+
+    /// <summary>Attaches the container transaction bridge; failure leaves the other events on.</summary>
+    private void StartContainer()
+    {
+        var bus = _bus;
+        if (bus is null || _containerService is not null)
+        {
+            return;
+        }
+
+        try
+        {
+            var bridge = new EndstoneContainerBridge(EndstoneContainerBridge.DefaultPath, LogContainer);
+            var service = new EndstoneContainerService(
+                bridge,
+                bus,
+                ResolveContainerPlayer,
+                ResolveContainerType,
+                LogContainer
+            );
+            service.Start();
+            _containerService = service;
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogError(exception, "The container transaction bridge could not be attached.");
+        }
+    }
+
+    private void LogContainer(string message) => _logger?.LogWarning("{Message}", message);
+
+    /// <summary>Finds the live Endstone player behind a container callback's name/xuid.</summary>
+    private IPlayerView ResolveContainerPlayer(string name, string xuid)
+    {
+        var scope = _scope;
+        var plugin = _plugin;
+        if (scope is not null && plugin is not null)
+        {
+            try
+            {
+                var server = plugin.Interop.getServer();
+                if (server is not null)
+                {
+                    Player? nameMatch = null;
+                    foreach (var handle in server.getOnlinePlayers())
+                    {
+                        if (handle == 0)
+                        {
+                            continue;
+                        }
+
+                        var player = Player.From(InteropPlayer.Borrow(handle), scope);
+                        if (xuid.Length != 0 && string.Equals(player.Xuid, xuid, StringComparison.Ordinal))
+                        {
+                            return new EndstonePlayerView(player);
+                        }
+
+                        if (name.Length != 0 && string.Equals(player.Name, name, StringComparison.Ordinal))
+                        {
+                            nameMatch ??= player;
+                        }
+                    }
+
+                    if (nameMatch is not null)
+                    {
+                        return new EndstonePlayerView(nameMatch);
+                    }
+                }
+            }
+            catch (Exception exception)
+            {
+                _logger?.LogDebug(
+                    exception,
+                    "The container transaction player could not be resolved."
+                );
+            }
+        }
+
+        return new EndstoneContainerPlayerView(name, xuid);
+    }
+
+    /// <summary>Resolves the container block type through Endstone's dimension block lookup.</summary>
+    private string ResolveContainerType(string world, int x, int y, int z)
+    {
+        var plugin = _plugin;
+        if (plugin is null || world.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        try
+        {
+            var level = plugin.Interop.getServer()?.getLevel();
+            var dimension = level?.getDimension(world);
+            if (dimension is null)
+            {
+                return string.Empty;
+            }
+
+            using var block = dimension.getBlockAt(x, y, z);
+            return block?.getType() ?? string.Empty;
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogDebug(exception, "The container block type could not be resolved.");
+            return string.Empty;
         }
     }
 
@@ -525,5 +646,23 @@ internal sealed class EndstonePlayerView(Player player) : IPlayerView
     {
         ArgumentNullException.ThrowIfNull(message);
         player.SendMessage(message);
+    }
+}
+
+/// <summary>A container player view built from the callback's strings when no live player matched.</summary>
+internal sealed class EndstoneContainerPlayerView(string name, string xuid) : IPlayerView
+{
+    public string Name { get; } = name;
+
+    public string Xuid { get; } = xuid;
+
+    public object? NativeView => null;
+
+    public void SendMessage(string message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        throw new NotSupportedException(
+            "The player view has no native player to send a message to."
+        );
     }
 }

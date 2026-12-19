@@ -10,6 +10,7 @@ using Hosihikari.Extension.Command.Bedrock;
 using Hosihikari.Extension.Command.Endstone;
 using Hosihikari.Extension.Event;
 using Hosihikari.Extension.Event.Bedrock;
+using Hosihikari.Extension.Event.Endstone;
 using Hosihikari.Extension.Event.LeviLamina;
 using Hosihikari.Extension.Hook;
 using Hosihikari.Extension.Hook.Endstone;
@@ -2328,6 +2329,294 @@ Check(
     );
 }
 
+// Endstone container transactions: native record layout, decoding and contract publication.
+{
+    Check(
+        "the Endstone container record is 112 bytes",
+        Marshal.SizeOf<NativeContainerEvent>() == 112
+    );
+    Check(
+        "the Endstone container fields keep their offsets",
+        Marshal.OffsetOf<NativeContainerEvent>(nameof(NativeContainerEvent.Player)).ToInt32() == 8
+            && Marshal.OffsetOf<NativeContainerEvent>(nameof(NativeContainerEvent.PlayerName)).ToInt32() == 16
+            && Marshal.OffsetOf<NativeContainerEvent>(nameof(NativeContainerEvent.PlayerXuid)).ToInt32() == 32
+            && Marshal.OffsetOf<NativeContainerEvent>(nameof(NativeContainerEvent.World)).ToInt32() == 48
+            && Marshal.OffsetOf<NativeContainerEvent>(nameof(NativeContainerEvent.ItemType)).ToInt32() == 64
+            && Marshal.OffsetOf<NativeContainerEvent>(nameof(NativeContainerEvent.ContainerId)).ToInt32() == 80
+            && Marshal.OffsetOf<NativeContainerEvent>(nameof(NativeContainerEvent.ContainerType)).ToInt32() == 84
+            && Marshal.OffsetOf<NativeContainerEvent>(nameof(NativeContainerEvent.X)).ToInt32() == 88
+            && Marshal.OffsetOf<NativeContainerEvent>(nameof(NativeContainerEvent.Y)).ToInt32() == 92
+            && Marshal.OffsetOf<NativeContainerEvent>(nameof(NativeContainerEvent.Z)).ToInt32() == 96
+            && Marshal.OffsetOf<NativeContainerEvent>(nameof(NativeContainerEvent.HasBlock)).ToInt32() == 100
+            && Marshal.OffsetOf<NativeContainerEvent>(nameof(NativeContainerEvent.Amount)).ToInt32() == 104
+            && Marshal.OffsetOf<NativeContainerEvent>(nameof(NativeContainerEvent.Action)).ToInt32() == 108
+    );
+
+    var containerNameBytes = System.Text.Encoding.UTF8.GetBytes("Alex");
+    var containerXuidBytes = System.Text.Encoding.UTF8.GetBytes("12345");
+    var containerWorldBytes = System.Text.Encoding.UTF8.GetBytes("Overworld");
+    var containerItemBytes = System.Text.Encoding.UTF8.GetBytes("minecraft:stone");
+    unsafe
+    {
+        fixed (byte* namePointer = containerNameBytes)
+        fixed (byte* xuidPointer = containerXuidBytes)
+        fixed (byte* worldPointer = containerWorldBytes)
+        fixed (byte* itemPointer = containerItemBytes)
+        {
+            var nativeContainerEvent = new NativeContainerEvent
+            {
+                Size = (uint)sizeof(NativeContainerEvent),
+                Version = 1,
+                Player = 0x7000,
+                PlayerName = new NativeContainerStringView
+                {
+                    Data = (nint)namePointer,
+                    Size = (nuint)containerNameBytes.Length,
+                },
+                PlayerXuid = new NativeContainerStringView
+                {
+                    Data = (nint)xuidPointer,
+                    Size = (nuint)containerXuidBytes.Length,
+                },
+                World = new NativeContainerStringView
+                {
+                    Data = (nint)worldPointer,
+                    Size = (nuint)containerWorldBytes.Length,
+                },
+                ItemType = new NativeContainerStringView
+                {
+                    Data = (nint)itemPointer,
+                    Size = (nuint)containerItemBytes.Length,
+                },
+                ContainerId = 6,
+                ContainerType = 8,
+                X = 10,
+                Y = 64,
+                Z = -3,
+                HasBlock = 1,
+                Amount = 5,
+                Action = 1,
+            };
+            var decodedContainer = EndstoneContainerBridge.Decode(nativeContainerEvent);
+            Check(
+                "the Endstone container record decodes its native layout",
+                decodedContainer.Player == 0x7000
+                    && decodedContainer.PlayerName == "Alex"
+                    && decodedContainer.PlayerXuid == "12345"
+                    && decodedContainer.World == "Overworld"
+                    && decodedContainer.ItemType == "minecraft:stone"
+                    && decodedContainer is
+                    {
+                        ContainerId: 6,
+                        ContainerType: 8,
+                        X: 10,
+                        Y: 64,
+                        Z: -3,
+                        Amount: 5,
+                        Action: 1,
+                    }
+                    && decodedContainer.HasBlock
+            );
+        }
+    }
+
+    var containerBus = new FakeEventBus();
+    var containerBridge = new FakeEndstoneContainerBridge();
+    var containerLogs = new List<string>();
+    var containerLookup = (World: string.Empty, X: 0, Y: 0, Z: 0);
+    var containerLookupCalls = 0;
+    var containerService = new EndstoneContainerService(
+        containerBridge,
+        containerBus,
+        (name, xuid) => new NamedPlayerView(name, xuid),
+        (world, x, y, z) =>
+        {
+            containerLookupCalls++;
+            containerLookup = (world, x, y, z);
+            return "minecraft:chest";
+        },
+        containerLogs.Add
+    );
+    containerService.Start();
+    Check("the Endstone container service attaches its bridge", containerBridge.AttachCount == 1);
+
+    containerBridge.Emit(
+        new EndstoneContainerRecord
+        {
+            PlayerName = "Alex",
+            PlayerXuid = "12345",
+            World = "Overworld",
+            ItemType = "minecraft:stone",
+            ContainerId = 6,
+            ContainerType = 0,
+            X = 1,
+            Y = 64,
+            Z = 2,
+            HasBlock = true,
+            Amount = 3,
+            Action = 0,
+        }
+    );
+    var endstoneContainerAdded = containerBus.Published.OfType<ContainerTransactionEvent>().Last();
+    Check(
+        "an Endstone container add publishes the contract",
+        endstoneContainerAdded.Player.Name == "Alex"
+            && endstoneContainerAdded.Player.Xuid == "12345"
+            && endstoneContainerAdded.World == "Overworld"
+            && endstoneContainerAdded is
+            {
+                X: 1,
+                Y: 64,
+                Z: 2,
+                ItemType: "minecraft:stone",
+                Amount: 3,
+                ContainerType: "minecraft:chest",
+            }
+            && endstoneContainerAdded.Action == ContainerTransactionAction.Added
+            && containerLookup == ("Overworld", 1, 64, 2)
+    );
+
+    containerBridge.Emit(
+        new EndstoneContainerRecord
+        {
+            PlayerName = "Alex",
+            PlayerXuid = "12345",
+            World = "Nether",
+            ItemType = "minecraft:dirt",
+            ContainerId = 8,
+            ContainerType = 8,
+            X = 9,
+            Y = 65,
+            Z = 8,
+            HasBlock = true,
+            Amount = 2,
+            Action = 1,
+        }
+    );
+    var endstoneContainerRemoved = containerBus.Published.OfType<ContainerTransactionEvent>().Last();
+    Check(
+        "an Endstone container remove publishes the contract",
+        endstoneContainerRemoved.Action == ContainerTransactionAction.Removed
+            && endstoneContainerRemoved.World == "Nether"
+            && endstoneContainerRemoved is
+            {
+                X: 9,
+                Y: 65,
+                Z: 8,
+                ItemType: "minecraft:dirt",
+                Amount: 2,
+                ContainerType: "minecraft:chest",
+            }
+            && containerLookup == ("Nether", 9, 65, 8)
+    );
+
+    containerLookupCalls = 0;
+    containerLookup = default;
+    containerBridge.Emit(
+        new EndstoneContainerRecord
+        {
+            PlayerName = "Bob",
+            PlayerXuid = "",
+            World = "TheEnd",
+            ItemType = "minecraft:ender_pearl",
+            X = 30,
+            Y = 31,
+            Z = 32,
+            HasBlock = false,
+            Amount = 1,
+            Action = 0,
+        }
+    );
+    var containerNoBlock = containerBus.Published.OfType<ContainerTransactionEvent>().Last();
+    Check(
+        "an Endstone container event without a block uses zero coordinates",
+        containerNoBlock.Player.Name == "Bob"
+            && containerNoBlock is { X: 0, Y: 0, Z: 0, ContainerType: "" }
+            && containerNoBlock.World == "TheEnd"
+            && containerLookupCalls == 0
+    );
+
+    var containerCount = containerBus.Published.Count;
+    containerBridge.Emit(
+        new EndstoneContainerRecord
+        {
+            PlayerName = "Alex",
+            PlayerXuid = "12345",
+            World = "Overworld",
+            ItemType = "minecraft:stone",
+            HasBlock = true,
+            Amount = 1,
+            Action = 7,
+        }
+    );
+    Check(
+        "an unknown Endstone container action is ignored and logged",
+        containerBus.Published.Count == containerCount
+            && containerLogs.Any(line => line.Contains("unknown action 7", StringComparison.Ordinal))
+    );
+
+    containerService.Stop();
+    Check("the Endstone container service detaches once", containerBridge.DetachCount == 1);
+    containerBridge.Emit(
+        new EndstoneContainerRecord
+        {
+            PlayerName = "Alex",
+            PlayerXuid = "12345",
+            World = "Overworld",
+            ItemType = "minecraft:stone",
+            HasBlock = true,
+            Amount = 1,
+            Action = 0,
+        }
+    );
+    Check(
+        "a stopped Endstone container service publishes nothing",
+        containerBus.Published.Count == containerCount
+    );
+    containerService.Stop();
+    Check("the Endstone container stop is idempotent", containerBridge.DetachCount == 1);
+
+    var refusingContainerBridge = new FakeEndstoneContainerBridge
+    {
+        AttachResult = -2,
+        LastErrorText = "another callback already owns the container bridge",
+    };
+    var refusingContainerService = new EndstoneContainerService(
+        refusingContainerBridge,
+        new FakeEventBus(),
+        (name, xuid) => new NamedPlayerView(name, xuid),
+        (_, _, _, _) => string.Empty,
+        _ => { }
+    );
+    string? refusedContainerMessage = null;
+    try
+    {
+        refusingContainerService.Start();
+    }
+    catch (InvalidOperationException exception)
+    {
+        refusedContainerMessage = exception.Message;
+    }
+
+    Check(
+        "a refused Endstone container attach surfaces the shim error",
+        refusedContainerMessage is not null
+            && refusedContainerMessage.Contains(
+                "another callback already owns the container bridge",
+                StringComparison.Ordinal
+            )
+    );
+
+    var fallbackContainerView = new EndstoneContainerPlayerView("Bob", "");
+    Check(
+        "the Endstone container fallback view carries the callback identity",
+        fallbackContainerView.Name == "Bob"
+            && fallbackContainerView.Xuid == ""
+            && fallbackContainerView.NativeView is null
+            && Throws<NotSupportedException>(() => fallbackContainerView.SendMessage("hi"))
+    );
+}
+
 _ = first;
 _ = second;
 _ = foreign;
@@ -2357,6 +2646,15 @@ sealed class MinimalPlayerView : IPlayerView
     public string Name => "Alex";
 
     public string Xuid => "";
+
+    public object? NativeView => null;
+}
+
+sealed class NamedPlayerView(string name, string xuid) : IPlayerView
+{
+    public string Name { get; } = name;
+
+    public string Xuid { get; } = xuid;
 
     public object? NativeView => null;
 }
@@ -2634,6 +2932,40 @@ sealed class FakeEndstoneHookBridge : IEndstoneHookBridge
     public string? LastError() => LastErrorText;
 
     public nint ModuleBase() => 0x5000;
+}
+
+sealed class FakeEndstoneContainerBridge : IEndstoneContainerBridge
+{
+    public int AttachResult { get; init; }
+
+    public string? LastErrorText { get; init; }
+
+    public int AttachCount { get; private set; }
+
+    public int DetachCount { get; private set; }
+
+    public Action<EndstoneContainerRecord>? Sink { get; private set; }
+
+    public int Attach(Action<EndstoneContainerRecord> sink)
+    {
+        AttachCount++;
+        if (AttachResult == 0)
+        {
+            Sink = sink;
+        }
+
+        return AttachResult;
+    }
+
+    public void Detach()
+    {
+        DetachCount++;
+        Sink = null;
+    }
+
+    public string? LastError() => LastErrorText;
+
+    public void Emit(EndstoneContainerRecord record) => Sink?.Invoke(record);
 }
 
 sealed class FakeHook(nint target) : IHook
