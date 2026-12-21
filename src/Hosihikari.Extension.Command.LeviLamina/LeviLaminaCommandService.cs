@@ -7,6 +7,7 @@ using Hosihikari.Carrier;
 using Hosihikari.Extension.Abstractions;
 using Hosihikari.Extension.Command;
 using InteropCommandFlag = Hosihikari.Binding.LeviLamina.Interop.CommandFlag;
+using InteropCommandFlagValue = Hosihikari.Binding.LeviLamina.Interop.CommandFlagValue;
 using InteropCommandHandle = Hosihikari.Binding.LeviLamina.Interop.ll.command.CommandHandle;
 using InteropCommandOrigin = Hosihikari.Binding.LeviLamina.Interop.CommandOrigin;
 using InteropCommandOutput = Hosihikari.Binding.LeviLamina.Interop.CommandOutput;
@@ -43,6 +44,8 @@ internal sealed unsafe class LeviLaminaCommandService : ICommandService
 
     public bool IsAvailable => true;
 
+    public CommandFlag SupportedFlags => CommandFlag.All;
+
     public ICommandRegistration Register(CommandDefinition definition, Action<CommandContext> handler)
     {
         ArgumentNullException.ThrowIfNull(definition);
@@ -63,7 +66,7 @@ internal sealed unsafe class LeviLaminaCommandService : ICommandService
 
         // The flag is a real object and is dereferenced natively, so it has to outlive the call.
         using var flag = InteropCommandFlag.Create()!;
-        flag.value = (ushort)definition.Flags;
+        flag.value = (ushort)MapFlags(definition.Flags);
 
         var handle =
             registrar.getOrCreateCommand(
@@ -264,5 +267,61 @@ internal sealed unsafe class LeviLaminaCommandService : ICommandService
                     ?? throw new InvalidOperationException($"Argument '{name}' was not supplied.");
             }
         }
+    }
+
+    internal static InteropCommandFlagValue MapFlags(CommandFlag flags)
+    {
+        var mapped = InteropCommandFlagValue.None;
+        if ((flags & CommandFlag.UsageTest) != CommandFlag.None)
+        {
+            mapped |= InteropCommandFlagValue.UsageTest;
+        }
+
+        if ((flags & CommandFlag.HiddenFromCommandBlockOrigin) != CommandFlag.None)
+        {
+            mapped |= InteropCommandFlagValue.HiddenFromCommandBlockOrigin;
+        }
+
+        if ((flags & CommandFlag.HiddenFromPlayerOrigin) != CommandFlag.None)
+        {
+            mapped |= InteropCommandFlagValue.HiddenFromPlayerOrigin;
+        }
+
+        if ((flags & CommandFlag.HiddenFromAutomationOrigin) != CommandFlag.None)
+        {
+            mapped |= InteropCommandFlagValue.HiddenFromAutomationOrigin;
+        }
+
+        if ((flags & CommandFlag.SyncLocal) != CommandFlag.None)
+        {
+            mapped |= InteropCommandFlagValue.SyncLocal;
+        }
+
+        if ((flags & CommandFlag.ExecuteDisallowed) != CommandFlag.None)
+        {
+            mapped |= InteropCommandFlagValue.ExecuteDisallowed;
+        }
+
+        if ((flags & CommandFlag.TypeMessage) != CommandFlag.None)
+        {
+            mapped |= InteropCommandFlagValue.TypeMessage;
+        }
+
+        if ((flags & CommandFlag.NotCheat) != CommandFlag.None)
+        {
+            mapped |= InteropCommandFlagValue.NotCheat;
+        }
+
+        if ((flags & CommandFlag.Async) != CommandFlag.None)
+        {
+            mapped |= InteropCommandFlagValue.Async;
+        }
+
+        if ((flags & CommandFlag.NoEditor) != CommandFlag.None)
+        {
+            mapped |= InteropCommandFlagValue.NoEditor;
+        }
+
+        return mapped;
     }
 }

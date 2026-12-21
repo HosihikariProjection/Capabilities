@@ -24,7 +24,8 @@ namespace Hosihikari.Extension.Command.Endstone;
 /// An unregistered permission node defaults to the engine's Operator level, which is exactly what
 /// a non-<see cref="CommandPermission.Any"/> level should mean: the console and operators pass,
 /// everyone else is refused. <see cref="CommandPermission.Any"/> sets no permission. Flags are
-/// validated but have no Endstone equivalent.
+/// validated but have no Endstone equivalent (<see cref="SupportedFlags"/> is
+/// <see cref="CommandFlag.None"/>), so they have no effect.
 /// </para>
 /// </remarks>
 internal sealed class EndstoneCommandService : ICommandService
@@ -51,6 +52,8 @@ internal sealed class EndstoneCommandService : ICommandService
         _map ??= CommandMap.From(InteropCommandMap.Borrow(InteropNativeMethods.GetCommandMap()));
 
     public bool IsAvailable => true;
+
+    public CommandFlag SupportedFlags => CommandFlag.None;
 
     public ICommandRegistration Register(CommandDefinition definition, Action<CommandContext> handler)
     {

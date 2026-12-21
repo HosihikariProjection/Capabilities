@@ -19,6 +19,7 @@
     <ProjectReference Include="../../src/Hosihikari.Extension.Command/Hosihikari.Extension.Command.csproj" />
     <ProjectReference Include="../../src/Hosihikari.Extension.Command.Bedrock/Hosihikari.Extension.Command.Bedrock.csproj" />
     <ProjectReference Include="../../src/Hosihikari.Extension.Command.Endstone/Hosihikari.Extension.Command.Endstone.csproj" />
+    <ProjectReference Include="../../src/Hosihikari.Extension.Command.LeviLamina/Hosihikari.Extension.Command.LeviLamina.csproj" />
     <ProjectReference Include="../../src/Hosihikari.Extension.Event/Hosihikari.Extension.Event.csproj" />
     <ProjectReference Include="../../src/Hosihikari.Extension.Event.Bedrock/Hosihikari.Extension.Event.Bedrock.csproj" />
     <ProjectReference Include="../../src/Hosihikari.Extension.Event.Endstone/Hosihikari.Extension.Event.Endstone.csproj" />

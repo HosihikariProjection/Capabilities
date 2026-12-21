@@ -9,6 +9,7 @@ using Hosihikari.Extension.Async;
 using Hosihikari.Extension.Command;
 using Hosihikari.Extension.Command.Bedrock;
 using Hosihikari.Extension.Command.Endstone;
+using Hosihikari.Extension.Command.LeviLamina;
 using Hosihikari.Extension.Event;
 using Hosihikari.Extension.Event.Bedrock;
 using Hosihikari.Extension.Event.Endstone;
@@ -19,6 +20,7 @@ using Hosihikari.Extension.UI;
 using Hosihikari.Extension.UI.Bedrock;
 using EndstonePlayer = Hosihikari.Binding.Endstone.Player;
 using EndstoneEventPublisher = Hosihikari.Extension.Event.Endstone.EventPublisherComponent;
+using InteropCommandFlagValue = Hosihikari.Binding.LeviLamina.Interop.CommandFlagValue;
 using InteropEndstonePlayer = Hosihikari.Binding.Endstone.Interop.endstone.Player;
 using InteropPlayer = Hosihikari.Binding.Bedrock.Interop.Player;
 using LeviLaminaEventPublisher = Hosihikari.Extension.Event.LeviLamina.EventPublisherComponent;
@@ -870,10 +872,35 @@ Check("another handle stays live", modalHandle.IsLive && !ui.Handles[^1].Dispose
 // its arguments back with the declared kinds. The definition carries flags, and the second
 // invocation is a player sender: the handler must see the player and the omitted optional must
 // throw rather than yield a quiet default.
-Check(
-    "flag bits keep their engine values",
-    (ushort)CommandFlag.NotCheat == 128 && (ushort)CommandFlag.ExecuteDisallowed == 32
-);
+CommandFlag[] singleFlags =
+[
+    CommandFlag.UsageTest,
+    CommandFlag.HiddenFromCommandBlockOrigin,
+    CommandFlag.HiddenFromPlayerOrigin,
+    CommandFlag.HiddenFromAutomationOrigin,
+    CommandFlag.SyncLocal,
+    CommandFlag.ExecuteDisallowed,
+    CommandFlag.TypeMessage,
+    CommandFlag.NotCheat,
+    CommandFlag.Async,
+    CommandFlag.NoEditor,
+];
+var singleBitsDistinct = true;
+var singleBitsUnion = CommandFlag.None;
+for (var index = 0; index < singleFlags.Length; index++)
+{
+    var bit = (ushort)singleFlags[index];
+    singleBitsDistinct &= bit != 0 && (bit & (bit - 1)) == 0;
+    for (var earlier = 0; earlier < index; earlier++)
+    {
+        singleBitsDistinct &= (singleFlags[earlier] & singleFlags[index]) == CommandFlag.None;
+    }
+
+    singleBitsUnion |= singleFlags[index];
+}
+
+Check("command flags are independent single bits", singleBitsDistinct);
+Check("CommandFlag.All is the union of the single bits", CommandFlag.All == singleBitsUnion);
 Check(
     "the alias flags are unions",
     CommandFlag.Hidden == (CommandFlag.HiddenFromCommandBlockOrigin | CommandFlag.HiddenFromPlayerOrigin)
@@ -900,6 +927,10 @@ Check(
 var commands = new FakeCommandService();
 CommandExtension.Use(commands);
 Check("command is available after Use", CommandExtension.IsAvailable);
+Check(
+    "command reports the adapter's supported flags",
+    CommandExtension.SupportedFlags == CommandFlag.All
+);
 var definition = new CommandDefinition(
     "probe",
     "does nothing",
@@ -1061,6 +1092,10 @@ var bedrock = new BedrockCommandService(
     bedrockLogs.Add
 );
 Check("the bedrock adapter is available", bedrock.IsAvailable);
+Check(
+    "the bedrock adapter supports no flags",
+    bedrock.SupportedFlags == CommandFlag.None
+);
 bedrock.Attach();
 Check("the bedrock adapter installs the capture hook", bedrockDirector.CaptureCallback != 0);
 Check(
@@ -1493,6 +1528,42 @@ Check(
 // Endstone adapter definition checks (a live map is not needed): usage lines follow the
 // declared kinds and requiredness, the permission becomes a node only above Any, and the shape
 // rules are the same as the other adapters'.
+Check(
+    "endstone reports no supported flags",
+    new EndstoneCommandService(default!, default!).SupportedFlags == CommandFlag.None
+);
+Check(
+    "levilamina maps command flags onto its engine mask",
+    LeviLaminaCommandService.MapFlags(CommandFlag.None) == InteropCommandFlagValue.None
+        && LeviLaminaCommandService.MapFlags(CommandFlag.Hidden)
+            == (
+                InteropCommandFlagValue.HiddenFromCommandBlockOrigin
+                | InteropCommandFlagValue.HiddenFromPlayerOrigin
+            )
+        && LeviLaminaCommandService.MapFlags(CommandFlag.Removed)
+            == (
+                InteropCommandFlagValue.HiddenFromCommandBlockOrigin
+                | InteropCommandFlagValue.HiddenFromPlayerOrigin
+                | InteropCommandFlagValue.HiddenFromAutomationOrigin
+            )
+        && LeviLaminaCommandService.MapFlags(CommandFlag.All)
+            == (
+                InteropCommandFlagValue.UsageTest
+                | InteropCommandFlagValue.HiddenFromCommandBlockOrigin
+                | InteropCommandFlagValue.HiddenFromPlayerOrigin
+                | InteropCommandFlagValue.HiddenFromAutomationOrigin
+                | InteropCommandFlagValue.SyncLocal
+                | InteropCommandFlagValue.ExecuteDisallowed
+                | InteropCommandFlagValue.TypeMessage
+                | InteropCommandFlagValue.NotCheat
+                | InteropCommandFlagValue.Async
+                | InteropCommandFlagValue.NoEditor
+            )
+);
+Check(
+    "levilamina reports all flags as supported",
+    new LeviLaminaCommandService(default!, default!).SupportedFlags == CommandFlag.All
+);
 var endstoneMixed = new CommandDefinition(
     "mixed",
     "d",
@@ -3239,6 +3310,8 @@ sealed class FakeCommandService : ICommandService
     public bool Disposed { get; private set; }
 
     public bool IsAvailable => true;
+
+    public CommandFlag SupportedFlags => CommandFlag.All;
 
     public ICommandRegistration Register(CommandDefinition definition, Action<CommandContext> handler)
     {

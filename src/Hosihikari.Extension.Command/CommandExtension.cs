@@ -79,6 +79,10 @@ public static class CommandExtension
         }
     }
 
+    /// <summary>The semantic flags the current carrier applies.</summary>
+    /// <exception cref="CarrierCapabilityUnavailableException">No adapter is present.</exception>
+    public static CommandFlag SupportedFlags => Service.SupportedFlags;
+
     /// <summary>Registers a command.</summary>
     /// <param name="definition">The name, description, permission and arguments.</param>
     /// <param name="handler">Runs when the command is invoked.</param>
