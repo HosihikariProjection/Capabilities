@@ -87,7 +87,7 @@ public sealed class EventPublisherComponent : ICarrierComponent
 
         if (
             context.CarrierServices.GetService(typeof(ICarrierHost))
-            is not ICarrierHost { Plugin: not 0 } host
+            is not ICarrierHost { Handle: not 0 } host
         )
         {
             return ValueTask.CompletedTask;
@@ -97,7 +97,7 @@ public sealed class EventPublisherComponent : ICarrierComponent
         var scope = BindingScope.For(typeof(EventPublisherComponent).Assembly);
         // The carrier owns the mod; the resolve adds one shared reference of our own, held for
         // as long as any listener names it.
-        var mod = ResolveCarrierMod(host.Plugin);
+        var mod = ResolveCarrierMod(host.Handle);
         _mod = mod;
         _bus = context.Events;
         _nativeBus = native;

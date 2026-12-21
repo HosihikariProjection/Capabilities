@@ -31,14 +31,14 @@ public sealed class CommandServiceComponent : ICarrierComponent
 
         if (
             context.CarrierServices.GetService(typeof(ICarrierHost))
-            is not ICarrierHost { Plugin: not 0 } host
+            is not ICarrierHost { Handle: not 0 } host
         )
         {
             return ValueTask.CompletedTask;
         }
 
         var scope = BindingScope.For(typeof(CommandServiceComponent).Assembly);
-        var plugin = Plugin.From(InteropPlugin.Borrow(host.Plugin), scope);
+        var plugin = Plugin.From(InteropPlugin.Borrow(host.Handle), scope);
         _scope = scope;
         _service = new EndstoneCommandService(plugin, scope);
         CommandExtension.Use(_service);

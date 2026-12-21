@@ -1,4 +1,3 @@
-using Hosihikari.Carrier;
 using Microsoft.Extensions.Logging;
 
 namespace Hosihikari.Extension.UI.Bedrock;

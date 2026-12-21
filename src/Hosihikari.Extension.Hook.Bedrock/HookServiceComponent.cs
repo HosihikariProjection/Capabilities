@@ -1,5 +1,4 @@
 using System.Runtime.Loader;
-using Hosihikari.Carrier;
 using Microsoft.Extensions.Logging;
 
 namespace Hosihikari.Extension.Hook.Bedrock;

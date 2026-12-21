@@ -6,8 +6,12 @@ namespace Hosihikari.Extension.Command;
 /// <summary>Entry point for the command capability.</summary>
 /// <remarks>
 /// The plugin package carries the adapter for its carrier; the first call probes the known
-/// adapter assemblies and keeps the one that registers itself. A plugin that carries no adapter
-/// for the running carrier gets <see cref="CarrierCapabilityUnavailableException"/>.
+/// adapter assemblies in the fixed order below and keeps the one that registers itself. Exactly
+/// one adapter is expected per carrier in a process: the LeviLamina adapter registers from its
+/// module initializer, while the Endstone and Bedrock adapters register from their carrier
+/// components, so a package carrying more than one would be decided by this list's order. A
+/// plugin that carries no adapter for the running carrier gets
+/// <see cref="CarrierCapabilityUnavailableException"/>.
 /// </remarks>
 public static class CommandExtension
 {

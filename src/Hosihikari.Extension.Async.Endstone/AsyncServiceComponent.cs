@@ -32,14 +32,14 @@ public sealed class AsyncServiceComponent : ICarrierComponent
         ArgumentNullException.ThrowIfNull(context);
         if (
             context.CarrierServices.GetService(typeof(ICarrierHost))
-            is not ICarrierHost { Plugin: not 0 } host
+            is not ICarrierHost { Handle: not 0 } host
         )
         {
             return ValueTask.CompletedTask;
         }
 
         var scope = BindingScope.For(typeof(AsyncServiceComponent).Assembly);
-        var plugin = Plugin.From(InteropPlugin.Borrow(host.Plugin), scope);
+        var plugin = Plugin.From(InteropPlugin.Borrow(host.Handle), scope);
         _logger = context.Logger;
         _gate = PluginEnableGate.RunWhenEnabled(plugin, () => Install(plugin), _logger);
         return ValueTask.CompletedTask;

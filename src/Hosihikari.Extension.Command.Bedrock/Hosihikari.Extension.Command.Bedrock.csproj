@@ -24,7 +24,6 @@
 
   <ItemGroup>
     <ProjectReference Include="../Hosihikari.Extension.Command/Hosihikari.Extension.Command.csproj" />
-    <ProjectReference Include="../Hosihikari.Carrier/Hosihikari.Carrier.csproj" />
     <ProjectReference
       Include="$(PluginAbstractionsProjectPath)"
       Condition="'$(PluginAbstractionsProjectPath)' != ''"
