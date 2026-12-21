@@ -1,11 +1,11 @@
 namespace Hosihikari.Extension.Command;
 
-/// <summary>Engine flags attached to a command registration.</summary>
+/// <summary>Semantic flags attached to a command registration.</summary>
 /// <remarks>
-/// Mirrors the engine's <c>CommandFlagValue</c> bitmask
-/// (<c>Third/LeviLamina-v26.60.12/src/mc/server/commands/CommandFlag.h</c>); the values are engine
-/// ABI and must not be renumbered. <see cref="Hidden"/> and <see cref="Removed"/> are unions of
-/// other bits, not independent ones.
+/// These are the contract's own flags: each carrier maps them onto its engine's flag bits and may
+/// support only a subset, reported by <see cref="ICommandService.SupportedFlags"/>. Flags a
+/// carrier does not support are accepted and validated but have no effect.
+/// <see cref="Hidden"/> and <see cref="Removed"/> are unions of other bits, not independent ones.
 /// </remarks>
 [Flags]
 public enum CommandFlag : ushort
@@ -21,8 +21,9 @@ public enum CommandFlag : ushort
 
     /// <summary>Hidden from the command list for players.</summary>
     /// <remarks>
-    /// A player origin does not merely lose the entry: the parser filters the command out and a run
-    /// from a player answers the engine's permission error (observed on 26.60.12).
+    /// A player origin does not merely lose the entry: where the carrier enforces this flag, the
+    /// parser filters the command out and a run from a player answers the engine's permission
+    /// error.
     /// </remarks>
     HiddenFromPlayerOrigin = 1 << 2,
 

@@ -21,9 +21,10 @@ namespace Hosihikari.Extension.Command.Bedrock;
 /// never freed, and re-registering the same name and argument shape replaces the handler.
 /// </para>
 /// <para>
-/// Flags are validated but have no engine equivalent on this line; the permission level is
-/// projected one-to-one. Only the console of the dedicated server can hold a level above
-/// <see cref="CommandPermission.Any"/>.
+/// Flags are validated but have no engine equivalent on this line
+/// (<see cref="SupportedFlags"/> is <see cref="CommandFlag.None"/>), so they have no effect; the
+/// permission level is projected one-to-one. Only the console of the dedicated server can hold a
+/// level above <see cref="CommandPermission.Any"/>.
 /// </para>
 /// </remarks>
 internal sealed unsafe class BedrockCommandService : ICommandService
@@ -49,6 +50,8 @@ internal sealed unsafe class BedrockCommandService : ICommandService
     }
 
     public bool IsAvailable => true;
+
+    public CommandFlag SupportedFlags => CommandFlag.None;
 
     /// <summary>Installs the capture callback; flushing happens from it.</summary>
     /// <exception cref="InvalidOperationException">The hook cannot be installed.</exception>

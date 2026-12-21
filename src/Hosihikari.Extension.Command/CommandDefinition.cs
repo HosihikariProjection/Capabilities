@@ -5,11 +5,12 @@ namespace Hosihikari.Extension.Command;
 /// <param name="Description">The one-line description shown in the command list.</param>
 /// <param name="Permission">The lowest level that may run it.</param>
 /// <param name="Arguments">The arguments, in the order the player types them.</param>
-/// <param name="Flags">Engine flags such as <see cref="CommandFlag.NotCheat"/>.</param>
+/// <param name="Flags">Semantic flags such as <see cref="CommandFlag.NotCheat"/>.</param>
 /// <remarks>
 /// The carrier applies the permission and the flags only when the name is first registered;
 /// registering an existing name again keeps what the first registration set. The handler, however,
-/// is the caller's: a re-registration replaces it.
+/// is the caller's: a re-registration replaces it. A carrier may support only a subset of the
+/// flags it accepts; see <see cref="ICommandService.SupportedFlags"/>.
 /// </remarks>
 public sealed record CommandDefinition(
     string Name,
