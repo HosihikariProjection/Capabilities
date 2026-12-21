@@ -202,6 +202,7 @@ internal sealed class BedrockEventService
         }
 
         var player = new BedrockPlayerView(source);
+        var hasItem = source.ItemType.Length > 0;
         PlayerInteractEvent contract;
         if (source.HasBlock)
         {
@@ -218,12 +219,20 @@ internal sealed class BedrockEventService
                 source.BlockType,
                 ReadBlockStates(source),
                 MapFace(source.Face),
-                clickedPosition
+                clickedPosition,
+                hasItem,
+                source.ItemType
             );
         }
         else
         {
-            contract = new PlayerInteractEvent(player, action, source.World);
+            contract = new PlayerInteractEvent(
+                player,
+                action,
+                source.World,
+                hasItem,
+                source.ItemType
+            );
         }
 
         _bus.Publish(contract);

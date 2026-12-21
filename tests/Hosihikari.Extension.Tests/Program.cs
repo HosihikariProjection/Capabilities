@@ -533,6 +533,10 @@ Check("interact copies the source states", (string)interactEvent.BlockStates["st
 Check("interact starts uncancelled", !interactEvent.IsCancelled);
 Check("interact defaults the face to unknown", interactEvent.Face == BlockFace.Unknown);
 Check("interact defaults the clicked position to null", interactEvent.ClickedPosition is null);
+Check(
+    "interact defaults to no held item",
+    !interactEvent.HasItem && interactEvent.ItemType == string.Empty
+);
 interactEvent.Cancel();
 Check("interact cancels", interactEvent.IsCancelled);
 
@@ -546,12 +550,18 @@ var clickedInteract = new PlayerInteractEvent(
     "minecraft:stone",
     null,
     BlockFace.Up,
-    new Vector3(0.25f, 1f, 0.75f)
+    new Vector3(0.25f, 1f, 0.75f),
+    true,
+    "minecraft:diamond_pickaxe"
 );
 Check("interact keeps its face", clickedInteract.Face == BlockFace.Up);
 Check(
     "interact keeps its clicked position",
     clickedInteract.ClickedPosition == new Vector3(0.25f, 1f, 0.75f)
+);
+Check(
+    "interact keeps its held item",
+    clickedInteract.HasItem && clickedInteract.ItemType == "minecraft:diamond_pickaxe"
 );
 Check(
     "interact face values match the carrier codes",
@@ -580,6 +590,42 @@ Check(
 );
 Check("air interact face is unknown", airInteract.Face == BlockFace.Unknown);
 Check("air interact clicked position is null", airInteract.ClickedPosition is null);
+Check(
+    "air interact defaults to no held item",
+    !airInteract.HasItem && airInteract.ItemType == string.Empty
+);
+var airWithItem = new PlayerInteractEvent(
+    new FakePlayer(),
+    PlayerInteractAction.RightClickAir,
+    "minecraft:overworld",
+    true,
+    "minecraft:shield"
+);
+Check(
+    "air interact keeps its held item",
+    airWithItem.HasItem
+        && airWithItem.ItemType == "minecraft:shield"
+        && airWithItem.Face == BlockFace.Unknown
+        && airWithItem.ClickedPosition is null
+);
+var noItemWithType = new PlayerInteractEvent(
+    new FakePlayer(),
+    PlayerInteractAction.RightClickBlock,
+    "w",
+    0,
+    0,
+    0,
+    "t",
+    null,
+    BlockFace.Down,
+    null,
+    false,
+    "minecraft:stone"
+);
+Check(
+    "an absent item clears the item type",
+    !noItemWithType.HasItem && noItemWithType.ItemType == string.Empty
+);
 Check(
     "interact rejects an unknown face",
     Throws<ArgumentOutOfRangeException>(() =>
@@ -2120,6 +2166,7 @@ Check(
         ClickedX = 0.25f,
         ClickedY = 1.0f,
         ClickedZ = 0.75f,
+        ItemType = "minecraft:diamond_sword",
     };
     eventBridge.Emit(interactBlockEvent);
     var interactBlockPublished = eventBus.Published.OfType<PlayerInteractEvent>().Last();
@@ -2136,6 +2183,11 @@ Check(
         "a block interaction carries its face and clicked position",
         interactBlockPublished.Face == BlockFace.Up
             && interactBlockPublished.ClickedPosition == new Vector3(0.25f, 1.0f, 0.75f)
+    );
+    Check(
+        "a block interaction carries its held item",
+        interactBlockPublished.HasItem
+            && interactBlockPublished.ItemType == "minecraft:diamond_sword"
     );
     var interactLegacyEvent = new BedrockEvent
     {
@@ -2157,6 +2209,10 @@ Check(
         "a block interaction without geometry defaults to unknown face and no click point",
         interactLegacyPublished.Face == BlockFace.Unknown
             && interactLegacyPublished.ClickedPosition is null
+    );
+    Check(
+        "a block interaction without an item reports no held item",
+        !interactLegacyPublished.HasItem && interactLegacyPublished.ItemType == string.Empty
     );
     var interactBadFaceEvent = new BedrockEvent
     {
@@ -2199,6 +2255,28 @@ Check(
             && interactAirPublished.BlockStates.Count == 0
             && interactAirPublished.Face == BlockFace.Unknown
             && interactAirPublished.ClickedPosition is null
+            && !interactAirPublished.HasItem
+            && interactAirPublished.ItemType == string.Empty
+    );
+    var interactAirItemEvent = new BedrockEvent
+    {
+        Kind = BedrockEventKind.PlayerInteract,
+        Player = 0x5000,
+        Name = "Alex",
+        Xuid = "1",
+        World = "Overworld",
+        HasBlock = false,
+        InteractAction = 2,
+        ItemType = "minecraft:shield",
+    };
+    eventBridge.Emit(interactAirItemEvent);
+    var interactAirItemPublished = eventBus.Published.OfType<PlayerInteractEvent>().Last();
+    Check(
+        "an air interaction carries its held item",
+        interactAirItemPublished.HasItem
+            && interactAirItemPublished.ItemType == "minecraft:shield"
+            && interactAirItemPublished.Face == BlockFace.Unknown
+            && interactAirItemPublished.ClickedPosition is null
     );
     using (eventBus.Subscribe<PlayerInteractEvent>(contract => contract.Cancel()))
     {
