@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Hosihikari;
@@ -17,8 +18,10 @@ using Hosihikari.Extension.Hook.Endstone;
 using Hosihikari.Extension.UI;
 using Hosihikari.Extension.UI.Bedrock;
 using EndstonePlayer = Hosihikari.Binding.Endstone.Player;
+using EndstoneEventPublisher = Hosihikari.Extension.Event.Endstone.EventPublisherComponent;
 using InteropEndstonePlayer = Hosihikari.Binding.Endstone.Interop.endstone.Player;
 using InteropPlayer = Hosihikari.Binding.Bedrock.Interop.Player;
+using LeviLaminaEventPublisher = Hosihikari.Extension.Event.LeviLamina.EventPublisherComponent;
 
 var failures = 0;
 
@@ -526,8 +529,38 @@ Check(
 interactStates["stone_type"] = "dirt";
 Check("interact copies the source states", (string)interactEvent.BlockStates["stone_type"] == "stone");
 Check("interact starts uncancelled", !interactEvent.IsCancelled);
+Check("interact defaults the face to unknown", interactEvent.Face == BlockFace.Unknown);
+Check("interact defaults the clicked position to null", interactEvent.ClickedPosition is null);
 interactEvent.Cancel();
 Check("interact cancels", interactEvent.IsCancelled);
+
+var clickedInteract = new PlayerInteractEvent(
+    new FakePlayer(),
+    PlayerInteractAction.RightClickBlock,
+    "minecraft:overworld",
+    4,
+    65,
+    -8,
+    "minecraft:stone",
+    null,
+    BlockFace.Up,
+    new Vector3(0.25f, 1f, 0.75f)
+);
+Check("interact keeps its face", clickedInteract.Face == BlockFace.Up);
+Check(
+    "interact keeps its clicked position",
+    clickedInteract.ClickedPosition == new Vector3(0.25f, 1f, 0.75f)
+);
+Check(
+    "interact face values match the carrier codes",
+    (int)BlockFace.Down == 0
+        && (int)BlockFace.Up == 1
+        && (int)BlockFace.North == 2
+        && (int)BlockFace.South == 3
+        && (int)BlockFace.West == 4
+        && (int)BlockFace.East == 5
+        && (int)BlockFace.Unknown == -1
+);
 
 var airInteract = new PlayerInteractEvent(
     new FakePlayer(),
@@ -543,6 +576,62 @@ Check(
     "air interact states are empty",
     airInteract.BlockStates.Count == 0 && airInteract.BlockStatesJson is null
 );
+Check("air interact face is unknown", airInteract.Face == BlockFace.Unknown);
+Check("air interact clicked position is null", airInteract.ClickedPosition is null);
+Check(
+    "interact rejects an unknown face",
+    Throws<ArgumentOutOfRangeException>(() =>
+        new PlayerInteractEvent(
+            new FakePlayer(),
+            PlayerInteractAction.RightClickBlock,
+            "w",
+            0,
+            0,
+            0,
+            "t",
+            null,
+            (BlockFace)99,
+            null
+        )
+    )
+);
+Check(
+    "endstone faces map onto the contract",
+    EndstoneEventPublisher.MapFace(0) == BlockFace.Down
+        && EndstoneEventPublisher.MapFace(1) == BlockFace.Up
+        && EndstoneEventPublisher.MapFace(2) == BlockFace.North
+        && EndstoneEventPublisher.MapFace(3) == BlockFace.South
+        && EndstoneEventPublisher.MapFace(4) == BlockFace.West
+        && EndstoneEventPublisher.MapFace(5) == BlockFace.East
+        && EndstoneEventPublisher.MapFace(-1) == BlockFace.Unknown
+        && EndstoneEventPublisher.MapFace(99) == BlockFace.Unknown
+);
+unsafe
+{
+    sbyte[] llFaces = [-1, 0, 1, 2, 3, 4, 5, 42];
+    BlockFace[] expected = [
+        BlockFace.Unknown,
+        BlockFace.Down,
+        BlockFace.Up,
+        BlockFace.North,
+        BlockFace.South,
+        BlockFace.West,
+        BlockFace.East,
+        BlockFace.Unknown,
+    ];
+    var mapped = true;
+    for (var i = 0; i < llFaces.Length; i++)
+    {
+        fixed (sbyte* p = &llFaces[i])
+        {
+            mapped &= LeviLaminaEventPublisher.ReadFace((nint)p) == expected[i];
+        }
+    }
+
+    Check("levilamina faces map onto the contract", mapped);
+    Check("levilamina missing face pointer is unknown", LeviLaminaEventPublisher.ReadFace(null) == BlockFace.Unknown);
+    Check("levilamina zero face pointer is unknown", LeviLaminaEventPublisher.ReadFace(0) == BlockFace.Unknown);
+}
 Check(
     "interact rejects a null player",
     Throws<ArgumentNullException>(() =>
@@ -1791,8 +1880,8 @@ Check(
         );
     }
 
-    // Version 2 record layout and payload helpers.
-    Check("the Bedrock event record is 280 bytes", Marshal.SizeOf<NativeEvent>() == 280);
+    // Version 3 record layout and payload helpers.
+    Check("the Bedrock event record is 304 bytes", Marshal.SizeOf<NativeEvent>() == 304);
     Check(
         "the Bedrock event v2 fields start at offset 96",
         Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.Killer)).ToInt32() == 96
@@ -1808,6 +1897,14 @@ Check(
     Check(
         "the Bedrock event command sits at offset 264",
         Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.Command)).ToInt32() == 264
+    );
+    Check(
+        "the Bedrock event v3 fields start at offset 280",
+        Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.Face)).ToInt32() == 280
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.HasClickedPosition)).ToInt32() == 284
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.ClickedX)).ToInt32() == 288
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.ClickedY)).ToInt32() == 292
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.ClickedZ)).ToInt32() == 296
     );
     Check(
         "Bedrock block states parse bool/string/int values",
@@ -1947,6 +2044,11 @@ Check(
         Z = 6,
         BlockType = "minecraft:obsidian",
         BlockStates = "{\"lit\":true}",
+        Face = 1,
+        HasClickedPosition = true,
+        ClickedX = 0.25f,
+        ClickedY = 1.0f,
+        ClickedZ = 0.75f,
     };
     eventBridge.Emit(interactBlockEvent);
     var interactBlockPublished = eventBus.Published.OfType<PlayerInteractEvent>().Last();
@@ -1958,6 +2060,52 @@ Check(
             && interactBlockPublished is { X: 4, Y: 5, Z: 6, BlockType: "minecraft:obsidian" }
             && interactBlockPublished.BlockStates["lit"] is true
             && !interactBlockEvent.Cancelled
+    );
+    Check(
+        "a block interaction carries its face and clicked position",
+        interactBlockPublished.Face == BlockFace.Up
+            && interactBlockPublished.ClickedPosition == new Vector3(0.25f, 1.0f, 0.75f)
+    );
+    var interactLegacyEvent = new BedrockEvent
+    {
+        Kind = BedrockEventKind.PlayerInteract,
+        Player = 0x5000,
+        Name = "Alex",
+        Xuid = "1",
+        World = "TheEnd",
+        HasBlock = true,
+        InteractAction = 1,
+        X = 4,
+        Y = 5,
+        Z = 6,
+        BlockType = "minecraft:obsidian",
+    };
+    eventBridge.Emit(interactLegacyEvent);
+    var interactLegacyPublished = eventBus.Published.OfType<PlayerInteractEvent>().Last();
+    Check(
+        "a block interaction without geometry defaults to unknown face and no click point",
+        interactLegacyPublished.Face == BlockFace.Unknown
+            && interactLegacyPublished.ClickedPosition is null
+    );
+    var interactBadFaceEvent = new BedrockEvent
+    {
+        Kind = BedrockEventKind.PlayerInteract,
+        Player = 0x5000,
+        Name = "Alex",
+        Xuid = "1",
+        World = "TheEnd",
+        HasBlock = true,
+        InteractAction = 1,
+        X = 4,
+        Y = 5,
+        Z = 6,
+        BlockType = "minecraft:obsidian",
+        Face = 9,
+    };
+    eventBridge.Emit(interactBadFaceEvent);
+    Check(
+        "an unknown native face maps to the unknown face",
+        eventBus.Published.OfType<PlayerInteractEvent>().Last().Face == BlockFace.Unknown
     );
     var interactAirEvent = new BedrockEvent
     {
@@ -1978,6 +2126,8 @@ Check(
             && interactAirPublished.World == "Overworld"
             && interactAirPublished is { X: 0, Y: 0, Z: 0, BlockType: "", BlockStatesJson: null }
             && interactAirPublished.BlockStates.Count == 0
+            && interactAirPublished.Face == BlockFace.Unknown
+            && interactAirPublished.ClickedPosition is null
     );
     using (eventBus.Subscribe<PlayerInteractEvent>(contract => contract.Cancel()))
     {

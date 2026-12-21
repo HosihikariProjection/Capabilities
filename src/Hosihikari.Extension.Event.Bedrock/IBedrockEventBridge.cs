@@ -92,6 +92,21 @@ internal sealed class BedrockEvent
     /// <summary>The native interaction action value (0 left block, 1 right block, 2 left air, 3 right air).</summary>
     public int InteractAction { get; init; }
 
+    /// <summary>The interacted block face (-1 unknown, 0 down, 1 up, 2 north, 3 south, 4 west, 5 east).</summary>
+    public int Face { get; init; } = -1;
+
+    /// <summary>Whether the interaction reported a clicked position.</summary>
+    public bool HasClickedPosition { get; init; }
+
+    /// <summary>The clicked position's x coordinate, relative to the block corner (0..1).</summary>
+    public float ClickedX { get; init; }
+
+    /// <summary>The clicked position's y coordinate, relative to the block corner (0..1).</summary>
+    public float ClickedY { get; init; }
+
+    /// <summary>The clicked position's z coordinate, relative to the block corner (0..1).</summary>
+    public float ClickedZ { get; init; }
+
     /// <summary>Whether the dead entity is a player.</summary>
     public bool IsPlayer { get; init; }
 

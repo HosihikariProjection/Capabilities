@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Text;
 
 namespace Hosihikari.Extension.Event.Bedrock;
@@ -204,6 +205,9 @@ internal sealed class BedrockEventService
         PlayerInteractEvent contract;
         if (source.HasBlock)
         {
+            Vector3? clickedPosition = source.HasClickedPosition
+                ? new Vector3(source.ClickedX, source.ClickedY, source.ClickedZ)
+                : null;
             contract = new PlayerInteractEvent(
                 player,
                 action,
@@ -212,7 +216,9 @@ internal sealed class BedrockEventService
                 source.Y,
                 source.Z,
                 source.BlockType,
-                ReadBlockStates(source)
+                ReadBlockStates(source),
+                MapFace(source.Face),
+                clickedPosition
             );
         }
         else
@@ -321,4 +327,7 @@ internal sealed class BedrockEventService
         _log("A block state payload could not be parsed; the event carries no block states.");
         return null;
     }
+
+    private static BlockFace MapFace(int face) =>
+        face is >= -1 and <= 5 ? (BlockFace)face : BlockFace.Unknown;
 }

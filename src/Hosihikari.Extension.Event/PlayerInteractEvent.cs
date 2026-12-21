@@ -1,3 +1,4 @@
+using System.Numerics;
 using Hosihikari.Extension.Abstractions;
 
 namespace Hosihikari.Extension.Event;
@@ -5,10 +6,12 @@ namespace Hosihikari.Extension.Event;
 /// <summary>A player interacted with a block or the air.</summary>
 /// <remarks>
 /// Block interactions carry the clicked block's snapshot (world, coordinates, type and sorted
-/// state map + JSON). Air interactions carry no block: <see cref="HasBlock"/> is
-/// <see langword="false"/>, the coordinates are zero, <see cref="BlockType"/> is empty and the
-/// states are empty. Cancelling the event asks the carrier not to perform the interaction
-/// (for example, not to break or use the clicked block).
+/// state map + JSON), the clicked face and, when the carrier reports one, the block-local click
+/// point on that face. Air interactions carry no block: <see cref="HasBlock"/> is
+/// <see langword="false"/>, the coordinates are zero, <see cref="BlockType"/> is empty, the
+/// states are empty, <see cref="Face"/> is <see cref="BlockFace.Unknown"/> and
+/// <see cref="ClickedPosition"/> is <see langword="null"/>. Cancelling the event asks the carrier
+/// not to perform the interaction (for example, not to break or use the clicked block).
 /// </remarks>
 public sealed class PlayerInteractEvent : CancellableExtensionEvent
 {
@@ -23,8 +26,35 @@ public sealed class PlayerInteractEvent : CancellableExtensionEvent
         string blockType,
         IReadOnlyDictionary<string, object>? blockStates = null
     )
+        : this(
+            player,
+            action,
+            world,
+            x,
+            y,
+            z,
+            blockType,
+            blockStates,
+            BlockFace.Unknown,
+            null
+        ) { }
+
+    /// <summary>Creates the event for an interaction with a block, including its face and click point.</summary>
+    public PlayerInteractEvent(
+        IPlayerView player,
+        PlayerInteractAction action,
+        string world,
+        int x,
+        int y,
+        int z,
+        string blockType,
+        IReadOnlyDictionary<string, object>? blockStates,
+        BlockFace face,
+        Vector3? clickedPosition
+    )
     {
         ValidateAction(action);
+        ValidateFace(face);
         Player = player ?? throw new ArgumentNullException(nameof(player));
         Action = action;
         HasBlock = true;
@@ -35,6 +65,8 @@ public sealed class PlayerInteractEvent : CancellableExtensionEvent
         BlockType = blockType ?? throw new ArgumentNullException(nameof(blockType));
         BlockStates = BlockEventStates.Copy(blockStates);
         BlockStatesJson = BlockEventStates.ToJson(BlockStates);
+        Face = face;
+        ClickedPosition = clickedPosition;
     }
 
     /// <summary>Creates the event for an interaction with the air.</summary>
@@ -47,6 +79,7 @@ public sealed class PlayerInteractEvent : CancellableExtensionEvent
         World = world ?? throw new ArgumentNullException(nameof(world));
         BlockType = string.Empty;
         BlockStates = BlockEventStates.Empty;
+        Face = BlockFace.Unknown;
     }
 
     /// <summary>The player that interacted.</summary>
@@ -82,11 +115,32 @@ public sealed class PlayerInteractEvent : CancellableExtensionEvent
     /// <summary>The block states as a JSON object, or <see langword="null"/> when there are none.</summary>
     public string? BlockStatesJson { get; }
 
+    /// <summary>
+    /// The clicked block's face, or <see cref="BlockFace.Unknown"/> for an air interaction or
+    /// when the carrier did not report one.
+    /// </summary>
+    public BlockFace Face { get; }
+
+    /// <summary>
+    /// The clicked point on the block, relative to the block corner (each component between 0
+    /// and 1 inclusive), or <see langword="null"/> when the carrier did not report one (only
+    /// some right-click-block interactions carry it).
+    /// </summary>
+    public Vector3? ClickedPosition { get; }
+
     private static void ValidateAction(PlayerInteractAction action)
     {
         if (!Enum.IsDefined(action))
         {
             throw new ArgumentOutOfRangeException(nameof(action), action, "Unknown interaction action.");
+        }
+    }
+
+    private static void ValidateFace(BlockFace face)
+    {
+        if (!Enum.IsDefined(face))
+        {
+            throw new ArgumentOutOfRangeException(nameof(face), face, "Unknown block face.");
         }
     }
 }
