@@ -22,6 +22,10 @@ namespace Hosihikari.Extension.Event.Bedrock;
 /// record. A version 2 shim is still accepted; interaction face stays <c>-1</c> (unknown) and the
 /// clicked position stays absent.
 /// </para>
+/// <para>
+/// Version 4 appends the block-place replaced and against block snapshots after the version 3
+/// record. A version 3 shim is still accepted; the place event carries no adjacent snapshots.
+/// </para>
 /// </remarks>
 internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
 {
@@ -32,10 +36,11 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
     private const string DetachExport = "hosihikari_bedrock_event_detach";
     private const string LastErrorExport = "hosihikari_bedrock_event_last_error";
 
-    private const uint EventVersion = 3;
+    private const uint EventVersion = 4;
     private const uint Version1Size = 96;
     private const uint Version2Size = 280;
     private const uint Version3Size = 304;
+    private const uint Version4Size = 392;
 
     private readonly nint _library;
     private readonly Action<string> _log;
@@ -174,6 +179,12 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                 return;
             }
 
+            var hasPlaceSnapshots = native->Version >= 4;
+            if (hasPlaceSnapshots && native->Size < Version4Size)
+            {
+                return;
+            }
+
             var sink = _sink;
             if (sink is null)
             {
@@ -215,6 +226,16 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
             var entityType = string.Empty;
             var damageType = string.Empty;
             var command = string.Empty;
+            var replacedX = 0;
+            var replacedY = 0;
+            var replacedZ = 0;
+            var replacedBlockType = string.Empty;
+            var replacedBlockStates = string.Empty;
+            var againstX = 0;
+            var againstY = 0;
+            var againstZ = 0;
+            var againstBlockType = string.Empty;
+            var againstBlockStates = string.Empty;
             if (hasAppended)
             {
                 switch (kind)
@@ -230,6 +251,20 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                         // The shim fills item_type for the held item in newer builds; older
                         // shims leave it empty.
                         itemType = Decode(native->ItemType);
+                        if (kind == BedrockEventKind.BlockPlace && hasPlaceSnapshots)
+                        {
+                            replacedX = native->ReplacedX;
+                            replacedY = native->ReplacedY;
+                            replacedZ = native->ReplacedZ;
+                            replacedBlockType = Decode(native->ReplacedBlockType);
+                            replacedBlockStates = Decode(native->ReplacedBlockStates);
+                            againstX = native->AgainstX;
+                            againstY = native->AgainstY;
+                            againstZ = native->AgainstZ;
+                            againstBlockType = Decode(native->AgainstBlockType);
+                            againstBlockStates = Decode(native->AgainstBlockStates);
+                        }
+
                         break;
                     case BedrockEventKind.PlayerInteract:
                         world = Decode(native->World);
@@ -318,6 +353,16 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                 EntityType = entityType,
                 DamageType = damageType,
                 Command = command,
+                ReplacedX = replacedX,
+                ReplacedY = replacedY,
+                ReplacedZ = replacedZ,
+                ReplacedBlockType = replacedBlockType,
+                ReplacedBlockStates = replacedBlockStates,
+                AgainstX = againstX,
+                AgainstY = againstY,
+                AgainstZ = againstZ,
+                AgainstBlockType = againstBlockType,
+                AgainstBlockStates = againstBlockStates,
             };
             sink(decoded);
 
@@ -440,4 +485,16 @@ internal struct NativeEvent
     public float ClickedX;
     public float ClickedY;
     public float ClickedZ;
+
+    // Version 4 additions, in declaration order at the tail of the version 3 record.
+    public int ReplacedX;
+    public int ReplacedY;
+    public int ReplacedZ;
+    public NativeStringView ReplacedBlockType;
+    public NativeStringView ReplacedBlockStates;
+    public int AgainstX;
+    public int AgainstY;
+    public int AgainstZ;
+    public NativeStringView AgainstBlockType;
+    public NativeStringView AgainstBlockStates;
 }

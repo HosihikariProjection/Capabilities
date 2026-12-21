@@ -9,6 +9,7 @@ using Hosihikari.Extension.Abstractions;
 using ContractBlockBreak = Hosihikari.Extension.Event.BlockBreakEvent;
 using ContractBlockFace = Hosihikari.Extension.Event.BlockFace;
 using ContractBlockPlace = Hosihikari.Extension.Event.BlockPlaceEvent;
+using ContractBlockSnapshot = Hosihikari.Extension.Event.BlockSnapshot;
 using ContractChat = Hosihikari.Extension.Event.PlayerChatEvent;
 using ContractCommand = Hosihikari.Extension.Event.PlayerCommandEvent;
 using ContractDeath = Hosihikari.Extension.Event.EntityDeathEvent;
@@ -20,6 +21,8 @@ using ContractPickupItem = Hosihikari.Extension.Event.PlayerPickupItemEvent;
 using InteropActor = Hosihikari.Binding.LeviLamina.Interop.Actor;
 using InteropActorDamageSource = Hosihikari.Binding.LeviLamina.Interop.ActorDamageSource;
 using InteropActorUniqueID = Hosihikari.Binding.LeviLamina.Interop.ActorUniqueID;
+using InteropBlockPos = Hosihikari.Binding.LeviLamina.Interop.BlockPos;
+using InteropBlockSource = Hosihikari.Binding.LeviLamina.Interop.BlockSource;
 using InteropBus = Hosihikari.Binding.LeviLamina.Interop.ll.@event.EventBus;
 using InteropChat = Hosihikari.Binding.LeviLamina.Interop.ll.@event.PlayerChatEvent;
 using InteropCommandOriginType = Hosihikari.Binding.LeviLamina.Interop.CommandOriginType;
@@ -360,16 +363,42 @@ public sealed class EventPublisherComponent : ICarrierComponent
         var itemType = hasItem ? item!.getTypeName() : string.Empty;
         // The carrier reports the placed block from the carried item; the held item is the same stack.
         var blockType = itemType;
+        var x = pos.x;
+        var y = pos.y;
+        var z = pos.z;
+        var source = player.AsActor()?.getDimensionBlockSource();
+        var replacedBlock = ReadBlockSnapshot(source, pos, x, y, z);
+        var face = ReadFace(placing.face());
+        ContractBlockSnapshot? againstBlock = null;
+        if (AgainstPosition(x, y, z, face) is { } against)
+        {
+            try
+            {
+                pos.x = against.X;
+                pos.y = against.Y;
+                pos.z = against.Z;
+                againstBlock = ReadBlockSnapshot(source, pos, against.X, against.Y, against.Z);
+            }
+            finally
+            {
+                pos.x = x;
+                pos.y = y;
+                pos.z = z;
+            }
+        }
+
         var contract = new ContractBlockPlace(
             new LeviLaminaPlayerView(player),
             ReadWorld(player.AsActor()),
-            pos.x,
-            pos.y,
-            pos.z,
+            x,
+            y,
+            z,
             blockType,
             null,
             hasItem,
-            itemType
+            itemType,
+            replacedBlock,
+            againstBlock
         );
         bus.Publish(contract);
         if (contract.IsCancelled)
@@ -685,5 +714,34 @@ public sealed class EventPublisherComponent : ICarrierComponent
             5 => ContractBlockFace.East,
             _ => ContractBlockFace.Unknown,
         };
+    }
+
+    // The placed block sits one step along the clicked face from the block it was placed against.
+    internal static (int X, int Y, int Z)? AgainstPosition(int x, int y, int z, ContractBlockFace face) =>
+        face switch
+        {
+            ContractBlockFace.Down => (x, y + 1, z),
+            ContractBlockFace.Up => (x, y - 1, z),
+            ContractBlockFace.North => (x, y, z + 1),
+            ContractBlockFace.South => (x, y, z - 1),
+            ContractBlockFace.West => (x + 1, y, z),
+            ContractBlockFace.East => (x - 1, y, z),
+            _ => null,
+        };
+
+    private static ContractBlockSnapshot? ReadBlockSnapshot(
+        InteropBlockSource? source,
+        InteropBlockPos pos,
+        int x,
+        int y,
+        int z
+    )
+    {
+        if (source?._getBlock(pos) is not { } block)
+        {
+            return null;
+        }
+
+        return new ContractBlockSnapshot(x, y, z, block.getTypeName());
     }
 }

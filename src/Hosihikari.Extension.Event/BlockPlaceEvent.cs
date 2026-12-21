@@ -4,9 +4,11 @@ namespace Hosihikari.Extension.Event;
 
 /// <summary>A player placed a block.</summary>
 /// <remarks>
-/// The block snapshot describes the block placed into the world. The held item (the item being
-/// placed) is reported through <see cref="HasItem"/> and <see cref="ItemType"/> when the carrier
-/// can read it. Cancelling the event asks the carrier not to place the block.
+/// The block snapshot describes the block placed into the world. When the carrier reports them,
+/// <see cref="ReplacedBlock"/> describes the block that was replaced at the placed position and
+/// <see cref="AgainstBlock"/> the block the new block was placed against. The held item (the item
+/// being placed) is reported through <see cref="HasItem"/> and <see cref="ItemType"/> when the
+/// carrier can read it. Cancelling the event asks the carrier not to place the block.
 /// </remarks>
 public sealed class BlockPlaceEvent : CancellableExtensionEvent
 {
@@ -20,7 +22,9 @@ public sealed class BlockPlaceEvent : CancellableExtensionEvent
         string blockType,
         IReadOnlyDictionary<string, object>? blockStates = null,
         bool hasItem = false,
-        string? itemType = null
+        string? itemType = null,
+        BlockSnapshot? replacedBlock = null,
+        BlockSnapshot? againstBlock = null
     )
     {
         Player = player ?? throw new ArgumentNullException(nameof(player));
@@ -33,6 +37,8 @@ public sealed class BlockPlaceEvent : CancellableExtensionEvent
         BlockStatesJson = BlockEventStates.ToJson(BlockStates);
         HasItem = hasItem;
         ItemType = hasItem ? itemType ?? string.Empty : string.Empty;
+        ReplacedBlock = replacedBlock;
+        AgainstBlock = againstBlock;
     }
 
     /// <summary>The player that placed the block.</summary>
@@ -67,4 +73,16 @@ public sealed class BlockPlaceEvent : CancellableExtensionEvent
     /// held no item or the carrier did not report one.
     /// </summary>
     public string ItemType { get; }
+
+    /// <summary>
+    /// The block that was replaced at the placed position, or <see langword="null"/> when the
+    /// carrier did not report it (or it reported no block there).
+    /// </summary>
+    public BlockSnapshot? ReplacedBlock { get; }
+
+    /// <summary>
+    /// The block the new block was placed against, or <see langword="null"/> when the carrier did
+    /// not report it.
+    /// </summary>
+    public BlockSnapshot? AgainstBlock { get; }
 }

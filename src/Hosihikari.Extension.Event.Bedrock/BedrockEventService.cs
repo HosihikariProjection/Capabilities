@@ -166,7 +166,7 @@ internal sealed class BedrockEventService
             source.Y,
             source.Z,
             source.BlockType,
-            ReadBlockStates(source),
+            ReadBlockStates(source.BlockStates),
             source.ItemType.Length > 0,
             source.ItemType
         );
@@ -186,9 +186,23 @@ internal sealed class BedrockEventService
             source.Y,
             source.Z,
             source.BlockType,
-            ReadBlockStates(source),
+            ReadBlockStates(source.BlockStates),
             source.ItemType.Length > 0,
-            source.ItemType
+            source.ItemType,
+            ReadPlaceSnapshot(
+                source.ReplacedX,
+                source.ReplacedY,
+                source.ReplacedZ,
+                source.ReplacedBlockType,
+                source.ReplacedBlockStates
+            ),
+            ReadPlaceSnapshot(
+                source.AgainstX,
+                source.AgainstY,
+                source.AgainstZ,
+                source.AgainstBlockType,
+                source.AgainstBlockStates
+            )
         );
         _bus.Publish(contract);
         if (contract.IsCancelled)
@@ -221,7 +235,7 @@ internal sealed class BedrockEventService
                 source.Y,
                 source.Z,
                 source.BlockType,
-                ReadBlockStates(source),
+                ReadBlockStates(source.BlockStates),
                 MapFace(source.Face),
                 clickedPosition,
                 hasItem,
@@ -330,9 +344,25 @@ internal sealed class BedrockEventService
         }
     }
 
-    private IReadOnlyDictionary<string, object>? ReadBlockStates(BedrockEvent source)
+    private BlockSnapshot? ReadPlaceSnapshot(
+        int x,
+        int y,
+        int z,
+        string blockType,
+        string blockStates
+    )
     {
-        if (BedrockEventPayload.TryParseBlockStates(source.BlockStates, out var states))
+        if (blockType.Length == 0)
+        {
+            return null;
+        }
+
+        return new BlockSnapshot(x, y, z, blockType, ReadBlockStates(blockStates));
+    }
+
+    private IReadOnlyDictionary<string, object>? ReadBlockStates(string blockStates)
+    {
+        if (BedrockEventPayload.TryParseBlockStates(blockStates, out var states))
         {
             return states;
         }
