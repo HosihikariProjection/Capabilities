@@ -55,9 +55,9 @@ public sealed class EndstoneCarrierServicesConfigurator : ICarrierServicesConfig
 }
 
 /// <summary>The host handle the carrier package hands to its components.</summary>
-/// <param name="plugin">The host <c>endstone::Plugin*</c>, or zero when the loader had none.</param>
-public sealed class EndstoneCarrierHost(nint plugin) : ICarrierHost
+/// <param name="handle">The host <c>endstone::Plugin*</c>, or zero when the loader had none.</param>
+public sealed class EndstoneCarrierHost(nint handle) : ICarrierHost
 {
     /// <inheritdoc/>
-    public nint Plugin => plugin;
+    public nint Handle => handle;
 }

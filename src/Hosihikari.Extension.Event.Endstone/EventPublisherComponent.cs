@@ -74,7 +74,7 @@ public sealed class EventPublisherComponent : ICarrierComponent
 
         if (
             context.CarrierServices.GetService(typeof(ICarrierHost))
-            is not ICarrierHost { Plugin: not 0 } host
+            is not ICarrierHost { Handle: not 0 } host
         )
         {
             return ValueTask.CompletedTask;
@@ -82,7 +82,7 @@ public sealed class EventPublisherComponent : ICarrierComponent
 
         var scope = BindingScope.For(typeof(EventPublisherComponent).Assembly);
         _scope = scope;
-        _plugin = Plugin.From(InteropPlugin.Borrow(host.Plugin), scope);
+        _plugin = Plugin.From(InteropPlugin.Borrow(host.Handle), scope);
         _bus = context.Events;
         _logger = context.Logger;
         _gate = PluginEnableGate.RunWhenEnabled(_plugin, Register, _logger);

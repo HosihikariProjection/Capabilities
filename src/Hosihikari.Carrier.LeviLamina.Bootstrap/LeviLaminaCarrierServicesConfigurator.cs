@@ -41,5 +41,5 @@ public sealed class LeviLaminaCarrierServicesConfigurator : ICarrierServicesConf
 public sealed class LeviLaminaCarrierHost(nint modHandle) : ICarrierHost
 {
     /// <inheritdoc/>
-    public nint Plugin => modHandle;
+    public nint Handle => modHandle;
 }

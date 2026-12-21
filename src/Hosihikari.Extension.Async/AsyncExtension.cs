@@ -6,7 +6,10 @@ namespace Hosihikari.Extension.Async;
 /// <summary>Entry point for the async capability.</summary>
 /// <remarks>
 /// Mirrors the other capabilities: the plugin package carries the adapter for its carrier,
-/// and the first call probes the known adapter assemblies.
+/// and the first call probes the known adapter assemblies in the fixed order below. Exactly one
+/// adapter is expected per carrier in a process; the LeviLamina adapter registers from its
+/// module initializer, while the Endstone and Bedrock adapters register from their carrier
+/// components, so a package carrying more than one would be decided by this list's order.
 /// </remarks>
 public static class AsyncExtension
 {

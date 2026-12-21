@@ -35,7 +35,7 @@ public sealed class CommandServiceComponent : ICarrierComponent
 
         if (
             context.CarrierServices.GetService(typeof(ICarrierHost))
-            is not ICarrierHost { Plugin: not 0 } host
+            is not ICarrierHost { Handle: not 0 } host
         )
         {
             return ValueTask.CompletedTask;
@@ -43,7 +43,7 @@ public sealed class CommandServiceComponent : ICarrierComponent
 
         var scope = BindingScope.For(typeof(CommandServiceComponent).Assembly);
         var mod =
-            InteropNativeMod.current(host.Plugin)
+            InteropNativeMod.current(host.Handle)
             ?? throw new InvalidOperationException("The carrier mod could not be resolved.");
         _scope = scope;
         _mod = mod;

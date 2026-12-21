@@ -1,5 +1,4 @@
 using Hosihikari.Binding.Bedrock.Interop;
-using Hosihikari.Carrier;
 using Hosihikari.Extension.Abstractions;
 using Microsoft.Extensions.Logging;
 using InteropActor = Hosihikari.Binding.Bedrock.Interop.Actor;
