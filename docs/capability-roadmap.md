@@ -60,7 +60,7 @@
   - 世界/服务器：`ChunkLoad`、`ChunkUnload`、`WeatherChange`、`ThunderChange`、`ServerCommand`、`ServerLoad`、`ServerListPing`、`PluginEnable`、`PluginDisable`、`MapInitialize`、`PacketSend`、`PacketReceive`。
 - [~] **M1.4 现有事件载荷补齐**
   - `PlayerInteractEvent`：BlockFace、手持 ItemType/ItemStack、点击位置。（已落地 `BlockFace`、方块局部 `ClickedPosition`、`HasItem`/`ItemType` 三载体适配：自持 Bedrock 用 `event_bridge` 版本 3 尾字段与 `player_interact` 的 `item_type`，Endstone 走 `getItem()` owned 投影；ItemStack 对象本身（数量/数据/元数据）尚未进契约。）
-  - `BlockBreakEvent` / `BlockPlaceEvent`：工具/手持物已落地三载体（`HasItem`/`ItemType`：Endstone 读主手、LL 读 `getCarriedItem()`、自持 Bedrock 用 `event_bridge` 的 `item_type`）；`BlockPlaceEvent` 的被替换/依附方块快照（`ReplacedBlock`/`AgainstBlock`）已进契约（Endstone 走 `BlockReplaced`/`BlockAgainst`，LL 查 block source 与点击面邻居，自持 Bedrock 走 `event_bridge` v4）；掉落物/经验三载体事件都没有入口，明确不支持。
+  - `BlockBreakEvent` / `BlockPlaceEvent`：工具/手持物已落地三载体（`HasItem`/`ItemType`：Endstone 读主手、LL 读 `getCarriedItem()`、自持 Bedrock 用 `event_bridge` 的 `item_type`）；`BlockPlaceEvent` 的被替换/依附方块快照（`ReplacedBlock`/`AgainstBlock`）已进契约（Endstone 走 `BlockReplaced`/`BlockAgainst`，LL 查 block source 与点击面邻居，自持 Bedrock 走 `event_bridge` v4：392 字节，按 `checkBlockPermissions` 的点击位置、`face` 与可替换方块语义换算放置位置与依附方块）；掉落物/经验三载体事件都没有入口，明确不支持。
   - `EntityDeathEvent`：可取消性（按载体）、掉落物/经验、死亡消息、非玩家 Killer 实体视图；`DamageType` 与归因信息对齐。
   - `PlayerCommandEvent`：原始行/参数、控制台与命令方块来源事件分开评估。
   - `PlayerChatEvent`：接收者集合、格式化/前缀后缀、频道语义。
