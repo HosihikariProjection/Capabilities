@@ -402,6 +402,8 @@ public sealed class EventPublisherComponent : ICarrierComponent
         }
 
         var action = MapAction(interact.Action);
+        var hasItem = interact.HasItem;
+        var itemType = hasItem ? interact.ItemType : string.Empty;
         ContractInteract contract;
         if (interact.HasBlock && interact.Block is { } block)
         {
@@ -416,13 +418,21 @@ public sealed class EventPublisherComponent : ICarrierComponent
                 block.Type,
                 data?.BlockStates,
                 MapFace(interact.BlockFace),
-                interact.ClickedPosition
+                interact.ClickedPosition,
+                hasItem,
+                itemType
             );
         }
         else
         {
             var world = player.Interop.AsActor()?.getDimension()?.getName() ?? string.Empty;
-            contract = new ContractInteract(new EndstonePlayerView(player), action, world);
+            contract = new ContractInteract(
+                new EndstonePlayerView(player),
+                action,
+                world,
+                hasItem,
+                itemType
+            );
         }
 
         _bus?.Publish(contract);

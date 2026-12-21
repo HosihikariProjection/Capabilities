@@ -388,6 +388,9 @@ public sealed class EventPublisherComponent : ICarrierComponent
         Vector3? clickedPosition = clickPos is null
             ? null
             : new Vector3(clickPos.x - pos.x, clickPos.y - pos.y, clickPos.z - pos.z);
+        var item = interact.item()?.AsItemStackBase();
+        var hasItem = item is not null && !item.isNull();
+        var itemType = hasItem ? item!.getTypeName() : string.Empty;
         var contract = new ContractInteract(
             new LeviLaminaPlayerView(player),
             ContractInteractAction.RightClickBlock,
@@ -398,7 +401,9 @@ public sealed class EventPublisherComponent : ICarrierComponent
             block?.getTypeName() ?? string.Empty,
             null,
             ReadFace(interact.face()),
-            clickedPosition
+            clickedPosition,
+            hasItem,
+            itemType
         );
         bus.Publish(contract);
         if (contract.IsCancelled)

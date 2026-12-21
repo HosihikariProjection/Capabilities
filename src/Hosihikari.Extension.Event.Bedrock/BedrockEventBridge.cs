@@ -235,6 +235,9 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                         z = native->Z;
                         hasBlock = native->HasBlock != 0;
                         interactAction = native->InteractAction;
+                        // The shim fills item_type for the held item (empty when none); older
+                        // shims leave it empty.
+                        itemType = Decode(native->ItemType);
                         if (hasInteractionGeometry)
                         {
                             face = native->Face;

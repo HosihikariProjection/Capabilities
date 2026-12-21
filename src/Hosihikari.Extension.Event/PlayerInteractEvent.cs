@@ -10,7 +10,8 @@ namespace Hosihikari.Extension.Event;
 /// point on that face. Air interactions carry no block: <see cref="HasBlock"/> is
 /// <see langword="false"/>, the coordinates are zero, <see cref="BlockType"/> is empty, the
 /// states are empty, <see cref="Face"/> is <see cref="BlockFace.Unknown"/> and
-/// <see cref="ClickedPosition"/> is <see langword="null"/>. Cancelling the event asks the carrier
+/// <see cref="ClickedPosition"/> is <see langword="null"/>. Both shapes also carry the held item
+/// through <see cref="HasItem"/> and <see cref="ItemType"/>. Cancelling the event asks the carrier
 /// not to perform the interaction (for example, not to break or use the clicked block).
 /// </remarks>
 public sealed class PlayerInteractEvent : CancellableExtensionEvent
@@ -39,7 +40,10 @@ public sealed class PlayerInteractEvent : CancellableExtensionEvent
             null
         ) { }
 
-    /// <summary>Creates the event for an interaction with a block, including its face and click point.</summary>
+    /// <summary>
+    /// Creates the event for an interaction with a block, including its face, click point and held
+    /// item.
+    /// </summary>
     public PlayerInteractEvent(
         IPlayerView player,
         PlayerInteractAction action,
@@ -50,7 +54,9 @@ public sealed class PlayerInteractEvent : CancellableExtensionEvent
         string blockType,
         IReadOnlyDictionary<string, object>? blockStates,
         BlockFace face,
-        Vector3? clickedPosition
+        Vector3? clickedPosition,
+        bool hasItem = false,
+        string? itemType = null
     )
     {
         ValidateAction(action);
@@ -67,10 +73,18 @@ public sealed class PlayerInteractEvent : CancellableExtensionEvent
         BlockStatesJson = BlockEventStates.ToJson(BlockStates);
         Face = face;
         ClickedPosition = clickedPosition;
+        HasItem = hasItem;
+        ItemType = hasItem ? itemType ?? string.Empty : string.Empty;
     }
 
     /// <summary>Creates the event for an interaction with the air.</summary>
-    public PlayerInteractEvent(IPlayerView player, PlayerInteractAction action, string world)
+    public PlayerInteractEvent(
+        IPlayerView player,
+        PlayerInteractAction action,
+        string world,
+        bool hasItem = false,
+        string? itemType = null
+    )
     {
         ValidateAction(action);
         Player = player ?? throw new ArgumentNullException(nameof(player));
@@ -80,6 +94,8 @@ public sealed class PlayerInteractEvent : CancellableExtensionEvent
         BlockType = string.Empty;
         BlockStates = BlockEventStates.Empty;
         Face = BlockFace.Unknown;
+        HasItem = hasItem;
+        ItemType = hasItem ? itemType ?? string.Empty : string.Empty;
     }
 
     /// <summary>The player that interacted.</summary>
@@ -127,6 +143,15 @@ public sealed class PlayerInteractEvent : CancellableExtensionEvent
     /// some right-click-block interactions carry it).
     /// </summary>
     public Vector3? ClickedPosition { get; }
+
+    /// <summary>Whether the player held an item at the time of the interaction.</summary>
+    public bool HasItem { get; }
+
+    /// <summary>
+    /// The held item's identifier, for example <c>minecraft:stone</c>; empty when the player held
+    /// no item or the carrier did not report one.
+    /// </summary>
+    public string ItemType { get; }
 
     private static void ValidateAction(PlayerInteractAction action)
     {

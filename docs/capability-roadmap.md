@@ -59,7 +59,7 @@
   - 方块：`BlockCook`、`BlockGrow`、`BlockForm`、`BlockExplode`、`BlockPistonExtend/Retract`、`LeavesDecay`。
   - 世界/服务器：`ChunkLoad`、`ChunkUnload`、`WeatherChange`、`ThunderChange`、`ServerCommand`、`ServerLoad`、`ServerListPing`、`PluginEnable`、`PluginDisable`、`MapInitialize`、`PacketSend`、`PacketReceive`。
 - [~] **M1.4 现有事件载荷补齐**
-  - `PlayerInteractEvent`：BlockFace、手持 ItemType/ItemStack、点击位置。（第一批：`BlockFace` 与方块局部 `ClickedPosition` 已在契约与三载体适配落地，自持 Bedrock 用 `event_bridge` 版本 3 尾字段；手持 ItemType/ItemStack 待 Endstone `optional<ItemStack>` 投影入口。）
+  - `PlayerInteractEvent`：BlockFace、手持 ItemType/ItemStack、点击位置。（已落地 `BlockFace`、方块局部 `ClickedPosition`、`HasItem`/`ItemType` 三载体适配：自持 Bedrock 用 `event_bridge` 版本 3 尾字段与 `player_interact` 的 `item_type`，Endstone 走 `getItem()` owned 投影；ItemStack 对象本身（数量/数据/元数据）尚未进契约。）
   - `BlockBreakEvent` / `BlockPlaceEvent`：工具/手持物、掉落物/经验（或明确载体不支持）、被替换方块/依附方块。
   - `EntityDeathEvent`：可取消性（按载体）、掉落物/经验、死亡消息、非玩家 Killer 实体视图；`DamageType` 与归因信息对齐。
   - `PlayerCommandEvent`：原始行/参数、控制台与命令方块来源事件分开评估。
