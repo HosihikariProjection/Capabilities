@@ -439,6 +439,10 @@ Check("break keeps its coordinates", breakEvent.X == 3 && breakEvent.Y == 64 && 
 Check("break keeps its type", breakEvent.BlockType == "minecraft:stone");
 Check("break keeps its states", breakEvent.BlockStates.Count == 3 && (string)breakEvent.BlockStates["stone_type"] == "stone");
 Check(
+    "break defaults to no held item",
+    !breakEvent.HasItem && breakEvent.ItemType == string.Empty
+);
+Check(
     "break state JSON is sorted",
     breakEvent.BlockStatesJson == """{"lit":true,"slot":1,"stone_type":"stone"}"""
 );
@@ -460,6 +464,70 @@ Check("place keeps its world", placeEvent.World == "minecraft:nether");
 Check("place keeps its coordinates", placeEvent.X == -2 && placeEvent.Y == 80 && placeEvent.Z == 9);
 Check("place keeps its type", placeEvent.BlockType == "minecraft:oak_log");
 Check("place defaults to empty states", placeEvent.BlockStates.Count == 0 && placeEvent.BlockStatesJson is null);
+Check(
+    "place defaults to no held item",
+    !placeEvent.HasItem && placeEvent.ItemType == string.Empty
+);
+var breakWithItem = new BlockBreakEvent(
+    new FakePlayer(),
+    "minecraft:overworld",
+    1,
+    2,
+    3,
+    "minecraft:stone",
+    null,
+    true,
+    "minecraft:iron_pickaxe"
+);
+Check(
+    "break keeps its held item",
+    breakWithItem.HasItem && breakWithItem.ItemType == "minecraft:iron_pickaxe"
+);
+var breakNoItemWithType = new BlockBreakEvent(
+    new FakePlayer(),
+    "minecraft:overworld",
+    1,
+    2,
+    3,
+    "minecraft:stone",
+    null,
+    false,
+    "minecraft:iron_pickaxe"
+);
+Check(
+    "break clears the item type when no item is held",
+    !breakNoItemWithType.HasItem && breakNoItemWithType.ItemType == string.Empty
+);
+var placeWithItem = new BlockPlaceEvent(
+    new FakePlayer(),
+    "minecraft:overworld",
+    1,
+    2,
+    3,
+    "minecraft:oak_log",
+    null,
+    true,
+    "minecraft:oak_log"
+);
+Check(
+    "place keeps its held item",
+    placeWithItem.HasItem && placeWithItem.ItemType == "minecraft:oak_log"
+);
+var placeNoItemWithType = new BlockPlaceEvent(
+    new FakePlayer(),
+    "minecraft:overworld",
+    1,
+    2,
+    3,
+    "minecraft:oak_log",
+    null,
+    false,
+    "minecraft:oak_log"
+);
+Check(
+    "place clears the item type when no item is held",
+    !placeNoItemWithType.HasItem && placeNoItemWithType.ItemType == string.Empty
+);
 placeEvent.Cancel();
 Check("place cancels", placeEvent.IsCancelled);
 Check(
@@ -2071,6 +2139,7 @@ Check(
         Z = -3,
         BlockType = "minecraft:stone",
         BlockStates = "{\"age\":2,\"lit\":false}",
+        ItemType = "minecraft:iron_pickaxe",
     };
     eventBridge.Emit(blockBreakEvent);
     var blockBreakPublished = eventBus.Published.OfType<BlockBreakEvent>().Last();
@@ -2084,6 +2153,31 @@ Check(
             && blockBreakPublished.BlockStates["lit"] is false
             && blockBreakPublished.BlockStatesJson == "{\"age\":2,\"lit\":false}"
             && !blockBreakEvent.Cancelled
+    );
+    Check(
+        "block break carries its held item",
+        blockBreakPublished.HasItem
+            && blockBreakPublished.ItemType == "minecraft:iron_pickaxe"
+    );
+    var blockBreakItemlessEvent = new BedrockEvent
+    {
+        Kind = BedrockEventKind.BlockBreak,
+        Player = 0x5000,
+        Name = "Alex",
+        Xuid = "1",
+        World = "Overworld",
+        X = 10,
+        Y = 64,
+        Z = -3,
+        BlockType = "minecraft:stone",
+        BlockStates = "{}",
+    };
+    eventBridge.Emit(blockBreakItemlessEvent);
+    var blockBreakItemlessPublished = eventBus.Published.OfType<BlockBreakEvent>().Last();
+    Check(
+        "a legacy block break without item_type has no held item",
+        !blockBreakItemlessPublished.HasItem
+            && blockBreakItemlessPublished.ItemType == string.Empty
     );
     using (eventBus.Subscribe<BlockBreakEvent>(contract => contract.Cancel()))
     {
@@ -2116,6 +2210,7 @@ Check(
         Z = 3,
         BlockType = "minecraft:oak_log",
         BlockStates = "{}",
+        ItemType = "minecraft:oak_log",
     };
     eventBridge.Emit(blockPlaceEvent);
     var blockPlacePublished = eventBus.Published.OfType<BlockPlaceEvent>().Last();
@@ -2126,6 +2221,10 @@ Check(
             && blockPlacePublished.BlockStates.Count == 0
             && blockPlacePublished.BlockStatesJson is null
             && !blockPlaceEvent.Cancelled
+    );
+    Check(
+        "block place carries its held item",
+        blockPlacePublished.HasItem && blockPlacePublished.ItemType == "minecraft:oak_log"
     );
     using (eventBus.Subscribe<BlockPlaceEvent>(contract => contract.Cancel()))
     {
@@ -2144,6 +2243,10 @@ Check(
         };
         eventBridge.Emit(cancelledPlace);
         Check("a cancelled block place is written back", cancelledPlace.Cancelled);
+        Check(
+            "a block place without item_type has no held item",
+            eventBus.Published.OfType<BlockPlaceEvent>().Last() is { HasItem: false, ItemType: "" }
+        );
     }
 
     // Interaction events: block and air shapes, cancel write-back and unknown actions.

@@ -80,7 +80,7 @@ internal sealed class BedrockEvent
     /// <summary>The block states as a JSON object, for block and block interaction events.</summary>
     public string BlockStates { get; init; } = string.Empty;
 
-    /// <summary>The item's identifier, for drop and pickup events.</summary>
+    /// <summary>The item's identifier, for block break/place (the held item), drop and pickup events, and player interaction.</summary>
     public string ItemType { get; init; } = string.Empty;
 
     /// <summary>The item count, for drop and pickup events.</summary>

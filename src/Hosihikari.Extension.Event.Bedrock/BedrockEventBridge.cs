@@ -227,6 +227,9 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                         z = native->Z;
                         blockType = Decode(native->BlockType);
                         blockStates = Decode(native->BlockStates);
+                        // The shim fills item_type for the held item in newer builds; older
+                        // shims leave it empty.
+                        itemType = Decode(native->ItemType);
                         break;
                     case BedrockEventKind.PlayerInteract:
                         world = Decode(native->World);

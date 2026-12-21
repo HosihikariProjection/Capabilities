@@ -166,7 +166,9 @@ internal sealed class BedrockEventService
             source.Y,
             source.Z,
             source.BlockType,
-            ReadBlockStates(source)
+            ReadBlockStates(source),
+            source.ItemType.Length > 0,
+            source.ItemType
         );
         _bus.Publish(contract);
         if (contract.IsCancelled)
@@ -184,7 +186,9 @@ internal sealed class BedrockEventService
             source.Y,
             source.Z,
             source.BlockType,
-            ReadBlockStates(source)
+            ReadBlockStates(source),
+            source.ItemType.Length > 0,
+            source.ItemType
         );
         _bus.Publish(contract);
         if (contract.IsCancelled)

@@ -4,8 +4,9 @@ namespace Hosihikari.Extension.Event;
 
 /// <summary>A player placed a block.</summary>
 /// <remarks>
-/// The block snapshot describes the block placed into the world. Cancelling the event asks the
-/// carrier not to place the block.
+/// The block snapshot describes the block placed into the world. The held item (the item being
+/// placed) is reported through <see cref="HasItem"/> and <see cref="ItemType"/> when the carrier
+/// can read it. Cancelling the event asks the carrier not to place the block.
 /// </remarks>
 public sealed class BlockPlaceEvent : CancellableExtensionEvent
 {
@@ -17,7 +18,9 @@ public sealed class BlockPlaceEvent : CancellableExtensionEvent
         int y,
         int z,
         string blockType,
-        IReadOnlyDictionary<string, object>? blockStates = null
+        IReadOnlyDictionary<string, object>? blockStates = null,
+        bool hasItem = false,
+        string? itemType = null
     )
     {
         Player = player ?? throw new ArgumentNullException(nameof(player));
@@ -28,6 +31,8 @@ public sealed class BlockPlaceEvent : CancellableExtensionEvent
         BlockType = blockType ?? throw new ArgumentNullException(nameof(blockType));
         BlockStates = BlockEventStates.Copy(blockStates);
         BlockStatesJson = BlockEventStates.ToJson(BlockStates);
+        HasItem = hasItem;
+        ItemType = hasItem ? itemType ?? string.Empty : string.Empty;
     }
 
     /// <summary>The player that placed the block.</summary>
@@ -53,4 +58,13 @@ public sealed class BlockPlaceEvent : CancellableExtensionEvent
 
     /// <summary>The block states as a JSON object, or <see langword="null"/> when there are none.</summary>
     public string? BlockStatesJson { get; }
+
+    /// <summary>Whether the player held an item at the time of the placement.</summary>
+    public bool HasItem { get; }
+
+    /// <summary>
+    /// The held item's identifier, for example <c>minecraft:oak_log</c>; empty when the player
+    /// held no item or the carrier did not report one.
+    /// </summary>
+    public string ItemType { get; }
 }
