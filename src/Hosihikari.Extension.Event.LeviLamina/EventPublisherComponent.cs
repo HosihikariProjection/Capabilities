@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.InteropServices;
 using Hosihikari.Binding;
 using Hosihikari.Binding.Abi;
@@ -6,6 +7,7 @@ using Hosihikari.Carrier;
 using Hosihikari.Carrier.LeviLamina;
 using Hosihikari.Extension.Abstractions;
 using ContractBlockBreak = Hosihikari.Extension.Event.BlockBreakEvent;
+using ContractBlockFace = Hosihikari.Extension.Event.BlockFace;
 using ContractBlockPlace = Hosihikari.Extension.Event.BlockPlaceEvent;
 using ContractChat = Hosihikari.Extension.Event.PlayerChatEvent;
 using ContractCommand = Hosihikari.Extension.Event.PlayerCommandEvent;
@@ -381,6 +383,11 @@ public sealed class EventPublisherComponent : ICarrierComponent
 
         var actor = player.AsActor();
         var block = interact.block() ?? actor?.getDimensionBlockSource()?._getBlock(pos);
+        var clickPos = interact.clickPos();
+        // The native hit is in world coordinates; the contract keeps the block-local point.
+        Vector3? clickedPosition = clickPos is null
+            ? null
+            : new Vector3(clickPos.x - pos.x, clickPos.y - pos.y, clickPos.z - pos.z);
         var contract = new ContractInteract(
             new LeviLaminaPlayerView(player),
             ContractInteractAction.RightClickBlock,
@@ -388,7 +395,10 @@ public sealed class EventPublisherComponent : ICarrierComponent
             pos.x,
             pos.y,
             pos.z,
-            block?.getTypeName() ?? string.Empty
+            block?.getTypeName() ?? string.Empty,
+            null,
+            ReadFace(interact.face()),
+            clickedPosition
         );
         bus.Publish(contract);
         if (contract.IsCancelled)
@@ -638,5 +648,25 @@ public sealed class EventPublisherComponent : ICarrierComponent
         {
             dimension.Dispose();
         }
+    }
+
+    internal static unsafe ContractBlockFace ReadFace(nint? pointer)
+    {
+        if (pointer is not { } address || address == 0)
+        {
+            return ContractBlockFace.Unknown;
+        }
+
+        // face() borrows a FacingID const& (a one-byte enum), not a wrapper object.
+        return (*(sbyte*)address) switch
+        {
+            0 => ContractBlockFace.Down,
+            1 => ContractBlockFace.Up,
+            2 => ContractBlockFace.North,
+            3 => ContractBlockFace.South,
+            4 => ContractBlockFace.West,
+            5 => ContractBlockFace.East,
+            _ => ContractBlockFace.Unknown,
+        };
     }
 }

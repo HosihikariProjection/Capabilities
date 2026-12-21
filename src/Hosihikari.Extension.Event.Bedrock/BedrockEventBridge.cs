@@ -17,6 +17,11 @@ namespace Hosihikari.Extension.Event.Bedrock;
 /// version 1 prefix. A version 1 shim is still accepted for join/leave/chat; the appended fields
 /// stay at their defaults and kinds 3-9 never arrive from it.
 /// </para>
+/// <para>
+/// Version 3 appends the interaction's block face and clicked position after the version 2
+/// record. A version 2 shim is still accepted; interaction face stays <c>-1</c> (unknown) and the
+/// clicked position stays absent.
+/// </para>
 /// </remarks>
 internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
 {
@@ -27,8 +32,10 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
     private const string DetachExport = "hosihikari_bedrock_event_detach";
     private const string LastErrorExport = "hosihikari_bedrock_event_last_error";
 
-    private const uint EventVersion = 2;
+    private const uint EventVersion = 3;
     private const uint Version1Size = 96;
+    private const uint Version2Size = 280;
+    private const uint Version3Size = 304;
 
     private readonly nint _library;
     private readonly Action<string> _log;
@@ -156,7 +163,13 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
             }
 
             var hasAppended = native->Version >= 2;
-            if (hasAppended && native->Size < (uint)sizeof(NativeEvent))
+            if (hasAppended && native->Size < Version2Size)
+            {
+                return;
+            }
+
+            var hasInteractionGeometry = native->Version >= 3;
+            if (hasInteractionGeometry && native->Size < Version3Size)
             {
                 return;
             }
@@ -193,6 +206,11 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
             var amount = 0;
             var hasBlock = false;
             var interactAction = 0;
+            var face = -1;
+            var hasClickedPosition = false;
+            var clickedX = 0f;
+            var clickedY = 0f;
+            var clickedZ = 0f;
             var isPlayer = false;
             var entityType = string.Empty;
             var damageType = string.Empty;
@@ -217,6 +235,15 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                         z = native->Z;
                         hasBlock = native->HasBlock != 0;
                         interactAction = native->InteractAction;
+                        if (hasInteractionGeometry)
+                        {
+                            face = native->Face;
+                            hasClickedPosition = native->HasClickedPosition != 0;
+                            clickedX = native->ClickedX;
+                            clickedY = native->ClickedY;
+                            clickedZ = native->ClickedZ;
+                        }
+
                         if (hasBlock)
                         {
                             blockType = Decode(native->BlockType);
@@ -276,6 +303,11 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                 Amount = amount,
                 HasBlock = hasBlock,
                 InteractAction = interactAction,
+                Face = face,
+                HasClickedPosition = hasClickedPosition,
+                ClickedX = clickedX,
+                ClickedY = clickedY,
+                ClickedZ = clickedZ,
                 IsPlayer = isPlayer,
                 EntityType = entityType,
                 DamageType = damageType,
@@ -395,4 +427,11 @@ internal struct NativeEvent
     public NativeStringView EntityType;
     public NativeStringView DamageType;
     public NativeStringView Command;
+
+    // Version 3 additions, in declaration order at the tail of the version 2 record.
+    public int Face;
+    public int HasClickedPosition;
+    public float ClickedX;
+    public float ClickedY;
+    public float ClickedZ;
 }

@@ -5,6 +5,7 @@ using Hosihikari.Carrier.Endstone;
 using Hosihikari.Extension.Abstractions;
 using Microsoft.Extensions.Logging;
 using ContractBlockBreak = Hosihikari.Extension.Event.BlockBreakEvent;
+using ContractBlockFace = Hosihikari.Extension.Event.BlockFace;
 using ContractBlockPlace = Hosihikari.Extension.Event.BlockPlaceEvent;
 using ContractChat = Hosihikari.Extension.Event.PlayerChatEvent;
 using ContractCommand = Hosihikari.Extension.Event.PlayerCommandEvent;
@@ -413,7 +414,9 @@ public sealed class EventPublisherComponent : ICarrierComponent
                 block.Y,
                 block.Z,
                 block.Type,
-                data?.BlockStates
+                data?.BlockStates,
+                MapFace(interact.BlockFace),
+                interact.ClickedPosition
             );
         }
         else
@@ -631,6 +634,18 @@ public sealed class EventPublisherComponent : ICarrierComponent
                 action,
                 "Unknown interaction action."
             ),
+        };
+
+    internal static ContractBlockFace MapFace(int face) =>
+        face switch
+        {
+            0 => ContractBlockFace.Down,
+            1 => ContractBlockFace.Up,
+            2 => ContractBlockFace.North,
+            3 => ContractBlockFace.South,
+            4 => ContractBlockFace.West,
+            5 => ContractBlockFace.East,
+            _ => ContractBlockFace.Unknown,
         };
 }
 
