@@ -319,13 +319,19 @@ public sealed class EventPublisherComponent : ICarrierComponent
         var actor = player.AsActor();
         var blockType =
             actor?.getDimensionBlockSource()?._getBlock(pos)?.getTypeName() ?? string.Empty;
+        var item = player.getCarriedItem()?.AsItemStackBase();
+        var hasItem = item is not null && !item.isNull();
+        var itemType = hasItem ? item!.getTypeName() : string.Empty;
         var contract = new ContractBlockBreak(
             new LeviLaminaPlayerView(player),
             ReadWorld(actor),
             pos.x,
             pos.y,
             pos.z,
-            blockType
+            blockType,
+            null,
+            hasItem,
+            itemType
         );
         bus.Publish(contract);
         if (contract.IsCancelled)
@@ -349,15 +355,21 @@ public sealed class EventPublisherComponent : ICarrierComponent
             return;
         }
 
-        var blockType =
-            player.getCarriedItem()?.AsItemStackBase()?.getTypeName() ?? string.Empty;
+        var item = player.getCarriedItem()?.AsItemStackBase();
+        var hasItem = item is not null && !item.isNull();
+        var itemType = hasItem ? item!.getTypeName() : string.Empty;
+        // The carrier reports the placed block from the carried item; the held item is the same stack.
+        var blockType = itemType;
         var contract = new ContractBlockPlace(
             new LeviLaminaPlayerView(player),
             ReadWorld(player.AsActor()),
             pos.x,
             pos.y,
             pos.z,
-            blockType
+            blockType,
+            null,
+            hasItem,
+            itemType
         );
         bus.Publish(contract);
         if (contract.IsCancelled)

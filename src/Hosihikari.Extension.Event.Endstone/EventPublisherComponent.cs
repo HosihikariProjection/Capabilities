@@ -352,6 +352,7 @@ public sealed class EventPublisherComponent : ICarrierComponent
         }
 
         using var data = block.Data;
+        var itemType = breakEvent.ItemType;
         var contract = new ContractBlockBreak(
             new EndstonePlayerView(player),
             block.Dimension?.getName() ?? string.Empty,
@@ -359,7 +360,9 @@ public sealed class EventPublisherComponent : ICarrierComponent
             block.Y,
             block.Z,
             block.Type,
-            data?.BlockStates
+            data?.BlockStates,
+            itemType.Length > 0,
+            itemType
         );
         _bus?.Publish(contract);
         if (contract.IsCancelled)
@@ -377,6 +380,7 @@ public sealed class EventPublisherComponent : ICarrierComponent
         }
 
         using var data = placed.Data;
+        var itemType = placeEvent.ItemType;
         var contract = new ContractBlockPlace(
             new EndstonePlayerView(player),
             placed.Dimension?.getName() ?? string.Empty,
@@ -384,7 +388,9 @@ public sealed class EventPublisherComponent : ICarrierComponent
             placed.Y,
             placed.Z,
             placed.Type,
-            data?.BlockStates
+            data?.BlockStates,
+            itemType.Length > 0,
+            itemType
         );
         _bus?.Publish(contract);
         if (contract.IsCancelled)
