@@ -54,7 +54,8 @@ carriers, sent through an `IFormHandle` that updates only on LeviLamina; the sel
 would build form JSON over the packet surface. Player views also carry `SendMessage(string)` for
 a plain chat line across Endstone, LeviLamina and self-hosted Bedrock; it is a default member on
 `IPlayerView`, so existing custom views keep compiling and fail loudly unless overridden. See
-[docs/capability-matrix.md](docs/capability-matrix.md).
+[docs/capability-matrix.md](docs/capability-matrix.md); gaps and milestones are tracked in
+[docs/capability-roadmap.md](docs/capability-roadmap.md).
 
 `tests/Hosihikari.Extension.Tests` exercises the plugin-facing surface without an adapter,
 which is also the capability-unavailable path; CI builds every project and runs it.

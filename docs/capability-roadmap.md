@@ -1,0 +1,150 @@
+# 能力扩展差距审查与路线图
+
+本文把 2026-12-21 对能力扩展层（`Hosihikari.Extension.*` 与 `IPlayerView`）相对 Paper API、PocketMine-MP API、Nukkit API、LLAPI、Endstone API 的差距审查落成待办、里程碑与验收标准。实现进度变化时更新本文件的复选框与状态，并同步 `capability-matrix.md`、`README.md` / `README.zh_hans.md`。
+
+状态标记：`[x]` 已落地并验证；`[ ]` 未开始；`[~]` 进行中或有部分载体已支持。每条里程碑的“验收”是关闭该里程碑的最低条件；矩阵里“契约已有但仅单测/未实机”的说明仍按现有口径如实标注。
+
+## 1. 审查基线（2026-12-21）
+
+已落地的跨载体能力：
+
+- **Event**：11 个契约（PlayerJoin、PlayerLeave、PlayerChat、PlayerCommand、PlayerInteract、BlockBreak、BlockPlace、PlayerDropItem、PlayerPickupItem、EntityDeath、ContainerTransaction）；事件总线由框架 `IEventBus` 提供优先级、`Monitor` 与 `Publish`。
+- **Command**：5 种参数类型（Integer、Float、Boolean、String、Message）；注册/派发/回复与命令定义校验。
+- **Async**：主线程 `Post` / `RunAsync(Action)` / `SwitchToServerThread`，以及载体安装的服务端线程同步上下文。
+- **Hook**：按优先级链安装/摘除原生 detour（`IHookService` / `IHook`），Endstone、LeviLamina、自持 Bedrock 适配器。
+- **UI**：动作表单、消息表单、模态表单；动作表单元素 4 种（Header、Label、Divider、Button）；仅 LL 支持 `TryUpdate`。
+- **Abstractions**：`IPlayerView`（Name、Xuid、NativeView、SendMessage）；`CarrierCapabilityUnavailableException`。
+- **框架已有、不重复造**：`IPluginContext` 的配置、日志、数据目录、事件总线、插件服务注册表、载体服务出口；`IScheduler` 的线程池 `ScheduleOnce` / `SchedulePeriodic`。
+- **已有三载体**：Endstone 0.11.16、LeviLamina（Interop 26.60.14-r1）、自持 Bedrock 1.21.3；容器交易与容器库存增删在 Endstone 已实机验证。
+
+相对同生态的结论：
+
+- 与 Paper / PM-MP / Nukkit 比，缺的最大面不是事件/命令/表单，而是**玩家、世界、实体、物品/库存、权限、计分板/BossBar、网络报文、世界生成/自定义内容**这些日常插件 API；现有五次能力域也没有达到它们的深度。
+- 与 LLAPI / Endstone API 比，只覆盖了很小的公开模块子集；Endstone 0.11.16 有 69 个 event 头文件（含基类），Idiomatic 清单只有 35 个类型；LL Idiomatic 6 个类型；Bedrock Idiomatic 10 个值类型。
+- 现有五域的主要残缺：事件目录窄且三载体不齐（LL 缺 Drop、Interact 仅右键、无 BlockStates；Endstone 0.11.16 聊天改写广播仍是原文；Bedrock v2/LL 新事件未全部实机）、命令参数/补全/注销/flags 残缺、异步无主线程延迟/周期/取消、UI 缺 5 种自定义控件且多数载体不能更新、Hook 只有裸地址。
+
+## 2. 里程碑总览
+
+| 里程碑 | 目标 | 优先级 | 依赖/备注 |
+| --- | --- | --- | --- |
+| M0 基线 | 现有五域与三载体验证闭环 | 已完成 | 见第 1 节 |
+| M1 事件广度与三载体对齐 | 补高频事件、补齐载荷、消除已知载体差异并完成实机验证 | P0 | 部分事件需要 Endstone/LL 投影或原生 shim 配合 |
+| M2 玩家与权限基础契约 | 可保存玩家句柄/在线查询、扩展玩家能力、权限服务 | P0 | 为 UI/Async/后续世界与实体契约提供稳定玩家入口 |
+| M3 世界/方块/实体/物品/库存 | 跨载体读写世界、方块、实体、物品与容器 | P0/P1 | 依赖三载体 Idiomatic 或 Interop 包装补齐 |
+| M4 命令/调度/表单深度 | 补全现有五域的功能残缺 | P1 | 部分注销/补全需垫片导出；表单控件需三载体适配 |
+| M5 表现/网络/内容/持久化 | 计分板/BossBar、网络包、世界生成/自定义内容、富文本/i18n、PDC | P2 | 按使用方需求再切批次 |
+
+建议执行顺序：先做 M1 中不依赖新契约的快速对齐项（M1.4、M1.5），再做 M1.1–M1.3 的事件扩展；随后 M2 → M3；M4 与 M5 按消费方（Proton 等）需求插队。
+
+## 3. 里程碑明细
+
+### M0 基线（已完成）
+
+- [x] 五域契约与三载体适配：Event、Command、Async、Hook、UI。
+- [x] Endstone 容器交易事件与容器库存增删（`hosihikari_endstone_block_inventory_add/remove/last_error`、`BlockInventories.Add/Remove`）实机验证。
+- [x] 三载体投递冒烟骨架：事件 join/chat/leave、命令、表单、Hook 夹具。
+
+### M1 事件广度与三载体对齐（P0）
+
+目标：事件目录从“核心玩法事件”扩展到覆盖战斗、玩家状态、背包、实体、世界/服务器、网络与插件生命期；载荷达到可用深度；三载体差异有明确记录或修复。
+
+- [ ] **M1.1 战斗与玩家状态事件**
+  - `EntityDamage`（玩家/实体区分、伤害类型、来源/攻击者、可取消写回）、治疗/回血（按载体能力）、`PlayerRespawn`、`PlayerKick`、`PlayerLogin`（如有原生入口）、`PlayerMove`、`PlayerTeleport`、`PlayerGameModeChange`、`PlayerItemHeld`、`PlayerItemConsume`。
+  - 验收：每个事件在至少一个载体实机触发，其余载体要么实现、要么在矩阵写明不可用原因。
+- [ ] **M1.2 背包、容器与物品事件载荷**
+  - 新增 `InventoryOpen` / `InventoryClose` / `InventoryClick` / `CraftItem`（按载体拆分，先做三载体都有原生入口的部分）。
+  - 扩展现有事件载荷：Drop/Pickup 带 ItemStack/Meta/槽位；`ContainerTransactionEvent` 增槽位、可取消/写回（需垫片）；玩家物品栏与容器区分。
+- [ ] **M1.3 实体、方块、世界与服务器事件**
+  - 实体：`EntitySpawn`、`EntityRemove`、`EntityExplode`、`EntityKnockback`、`EntityTeleport`。
+  - 方块：`BlockCook`、`BlockGrow`、`BlockForm`、`BlockExplode`、`BlockPistonExtend/Retract`、`LeavesDecay`。
+  - 世界/服务器：`ChunkLoad`、`ChunkUnload`、`WeatherChange`、`ThunderChange`、`ServerCommand`、`ServerLoad`、`ServerListPing`、`PluginEnable`、`PluginDisable`、`MapInitialize`、`PacketSend`、`PacketReceive`。
+- [ ] **M1.4 现有事件载荷补齐**
+  - `PlayerInteractEvent`：BlockFace、手持 ItemType/ItemStack、点击位置。
+  - `BlockBreakEvent` / `BlockPlaceEvent`：工具/手持物、掉落物/经验（或明确载体不支持）、被替换方块/依附方块。
+  - `EntityDeathEvent`：可取消性（按载体）、掉落物/经验、死亡消息、非玩家 Killer 实体视图；`DamageType` 与归因信息对齐。
+  - `PlayerCommandEvent`：原始行/参数、控制台与命令方块来源事件分开评估。
+  - `PlayerChatEvent`：接收者集合、格式化/前缀后缀、频道语义。
+- [ ] **M1.5 三载体对齐修复（快速项）**
+  - LL：补 `PlayerDropItemEvent`；`PlayerInteractEvent` 补左键/空气动作；`BlockStates` 补枚举或明确降级策略（依赖投影/Idiomatic）。
+  - Endstone：追平 0.11.16 聊天改写广播限制（记录或升级到含修复的 Endstone 版本）。
+  - Bedrock：v2 钩子（break/place/interact/command/death/drop/pickup）实机冒烟；LL 新事件实机冒烟。
+  - 验收：矩阵里每个事件标明“已验证 / 仅契约 / 载体不可用”，不再出现只有映射单测却与已验证同格的情况。
+
+### M2 玩家与权限基础契约（P0）
+
+目标：插件在回调之外也能稳定拿到玩家、查询在线玩家并执行常用玩家操作；权限不再只服务于命令注册。
+
+- [ ] **M2.1 玩家生命周期与句柄设计**
+  - 设计并决定 `IPlayerView` 是否可保存，或新增 `IPlayerHandle` / snapshot；明确离线、退服、玩家包装失效的语义。
+  - 新增 `IPlayerService`：按名字/Xuid/UUID 查找在线玩家、在线列表、全部玩家、离线玩家（按载体支持）、广播。
+- [ ] **M2.2 玩家能力扩展**
+  - 基础：唯一 ID、世界/位置/朝向、生命/最大生命、游戏模式（读/写）、权限/OP 查询、延迟 ping（按载体）、locale。
+  - 操作：传送、踢出、发送标题/副标题/动作栏、设置游戏模式、发送消息（已部分有 `SendMessage`）。
+  - 只读属性按载体能力矩阵标注；写操作在服务器线程调用并在文档说明。
+- [ ] **M2.3 权限服务**
+  - 新增 `IPermissionService`：任意权限节点检查、登记/注销节点（按载体）、默认权限、OP/权限等级读写、命令发送者权限统一走该服务。
+- [ ] **M2.4 三载体适配与 Idiomatic 前置**
+  - Endstone：Server/Player/OfflinePlayer/Permission 相关包装与垫片补齐。
+  - LL：Player/Actor/Level 等 Idiomatic 包装补齐后再接适配器。
+  - 自持 Bedrock：Player/Level 包装与挂接点补齐。
+  - 验收：三载体的查询、传送、踢出、权限检查实机冒烟；不可用能力抛 `CarrierCapabilityUnavailableException`。
+
+### M3 世界/方块/实体/物品/库存（P0/P1）
+
+目标：补齐 Paper / PM-MP / Nukkit 日常插件最常用的游戏对象读写面，并把容器库存能力从 Endstone 专用升为通用契约。
+
+- [ ] **M3.1 世界/维度/方块/方块状态**
+  - 新增世界/维度契约：维度名（统一为 `Overworld`/`Nether`/`TheEnd` 或显式映射）、方块坐标、区块坐标。
+  - 方块读写：取方块类型与状态、设置方块类型/状态、读取方块实体/容器（按载体能力）、时间/天气/难度/游戏规则（按载体）。
+  - 区块：已加载判断、加载/卸载（按载体）、区块坐标。
+- [ ] **M3.2 实体契约**
+  - 实体句柄/快照：类型、唯一 ID、位置/世界、生命/最大生命、名称、是否玩家、实体属性/效果（按载体）。
+  - 操作：生成实体、移除、传送、受伤/治疗（按载体）、骑乘/乘客（按载体）。
+- [ ] **M3.3 物品与库存契约**
+  - `ItemStack`：类型 ID、数量、数据值/元数据（BOOL/INT/STRING/LIST/COMPOUND 等，按载体）、附魔/耐久/显示名/lore/自定义模型（能投影多少做多少）。
+  - 物品栏：内容读取/快照、添加/移除/清空/设置槽位、玩家物品栏/盔甲/副手/快捷栏/光标（按载体）。
+  - 配方/合成：配方查询、合成结果事件（可与 M1.2 合并交付）。
+- [ ] **M3.4 通用容器库存服务**
+  - 把 `BlockInventories.Add/Remove(world, x, y, z, itemType, amount)` 提升为跨载体能力契约（如 `IBlockInventoryService`）；LL/Bedrock 通过垫片或原生入口补齐。
+  - 明确容器不存在/非容器返回 0、未知世界抛异常、部分应用返回实际变动数、不触发玩家容器事件等既有语义。
+- [ ] **M3.5 Idiomatic 底层补齐批次**
+  - Endstone：Inventory、PlayerInventory、ItemFactory、ItemMeta 系列、Recipe、BossBar、Scoreboard、PluginManager、Scheduler、BanList、Chunk、Attribute/Effect/Enchantment 等（按契约需要逐个补，不追求一次全包）。
+  - LL：Player、Mob/Actor、Level、Block、ItemStack、Inventory 包装（当前只有 6 个服务/表单/Hook 类型）。
+  - 自持 Bedrock：Player、Level、Block、Entity、ItemStack、Inventory 包装或等价最小集（当前只有 10 个值类型）。
+  - 验收：每个读写能力有对应载体单测 + 至少一次实机冒烟；所有权和线程语义写进 XML 文档与矩阵。
+
+### M4 命令/调度/表单深度（P1）
+
+目标：把现有五域从“可用骨架”补到接近同生态插件体验；不新增六套完整 API。
+
+- [ ] **M4.1 命令**
+  - 参数类型扩展：枚举/固定选项、实体选择器、BlockPos、Vec3、Rotation、ItemStack、Gamemode、时间、目标/计分项；至少先落地选项、选择器、坐标/朝向、Gamemode。
+  - 补全与建议：静态/动态 Tab 建议（按载体能力），参数校验错误回显。
+  - 命令组织：别名、子命令/重载树、权限节点（端到端应用到载体），注销/重映射（LL `clear()` stub、Endstone 进程级需垫片方案）。
+  - Flags 三载体一致生效；`Message` 在 LL/Bedrock 落地；回复支持富文本/本地化/结构化结果。
+- [ ] **M4.2 主线程调度**
+  - 服务端线程延迟一次、周期任务、取消句柄/`CancellationToken`、`Task<T>` 形式；插件卸载/停用时自动清理任务。
+  - 与框架线程池 `IScheduler` 的边界写进文档；三载体实现并冒烟。
+- [ ] **M4.3 表单**
+  - 动作表单增加 Dropdown、Slider、StepSlider、TextInput、Toggle 五种控件及对应的结构化表单响应（不再只有按钮序号）。
+  - `TryUpdate` 在 Endstone/Bedrock 落地；LL 支持更新更多字段（按钮/元素/状态，而不仅 title/content）。
+  - 关闭原因枚举、无人作答超时/离场清理、图标类型/URL/图片数据；多步表单链的会话辅助或示例。
+- 验收：命令新参数与 Tab 在至少一个真实客户端验证；异步任务卸载清理验证；表单控件/更新/清理三载体逐一验证或矩阵注明限制。
+
+### M5 表现、网络、内容与持久化（P2）
+
+目标：补齐插件生态的长尾能力；按消费方需求拆小批次，不阻塞 M1–M4。
+
+- [ ] **M5.1 表现层**：Scoreboard/Sidebar、BossBar、Tab/玩家列表、Title/Subtitle/ActionBar（若未在 M2 完成）、Map、粒子、声音、展示实体。
+- [ ] **M5.2 网络与插件消息**：原始报文发送/接收/拦截/取消/改写，plugin channel / custom payload，PacketSend/PacketReceive 事件（可与 M1.3 同步设计）。
+- [ ] **M5.3 世界生成与自定义内容**：区块生成器、群系、Populator、自定义方块/物品/实体/作物/配方（优先有载体原生入口的载体；LLAPI `data` 模块、PM-MP/Nukkit/Paper 都可作参照）。
+- [ ] **M5.4 富文本、i18n 与持久化**：富文本/组件消息、翻译键/本地化、PersistentDataContainer/物品 NBT/世界数据、离线玩家与封禁；经济等生态插件能力按需。
+- [ ] **M5.5 配套 Idiomatic 扩展**：为 M5 所需类型补 Idiomatic 包装；生成器/垫片负责的投影与导出按角色边界切 PR。
+
+## 4. 横向验收门禁（所有里程碑适用）
+
+- 契约包（`Hosihikari.Extension.*`）不引用载体类型；适配器与组件按载体放在对应项目。
+- 每个新增能力同时更新：契约 XML 文档、契约单测、适配器映射单测、`docs/capability-matrix.md` 单元格（区分“已验证 / 仅契约或单测 / 载体不可用及原因”）。
+- 涉及真实触发、写入或原生导出的能力，必须有载体投递冒烟或 Proton 实机证据；未验证的能力不得写得像已验证。
+- 能力不可用时抛 `CarrierCapabilityUnavailableException` 或文档明确的降级结果，不静默吞掉。
+- 跨仓依赖（Generated Interop、Endstone/LeviLamina/Bedrock 垫片、HostingShim 钉值）按角色边界拆分并成对追平。
