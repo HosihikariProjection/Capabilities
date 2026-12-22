@@ -14,6 +14,7 @@ using ContractDeath = Hosihikari.Extension.Event.EntityDeathEvent;
 using ContractDropItem = Hosihikari.Extension.Event.PlayerDropItemEvent;
 using ContractInteract = Hosihikari.Extension.Event.PlayerInteractEvent;
 using ContractInteractAction = Hosihikari.Extension.Event.PlayerInteractAction;
+using ContractInteractActor = Hosihikari.Extension.Event.PlayerInteractActorEvent;
 using ContractJoin = Hosihikari.Extension.Event.PlayerJoinEvent;
 using ContractLeave = Hosihikari.Extension.Event.PlayerLeaveEvent;
 using ContractPickupItem = Hosihikari.Extension.Event.PlayerPickupItemEvent;
@@ -25,7 +26,8 @@ using NativeInteractAction = Hosihikari.Binding.Endstone.PlayerInteractAction;
 namespace Hosihikari.Extension.Event.Endstone;
 
 /// <summary>
-/// Feeds the carrier's player, block, death, item and container events into the framework bus.
+/// Feeds the carrier's player, block, entity-interaction, death, item and container events into
+/// the framework bus.
 /// </summary>
 /// <remarks>
 /// The carrier package injects the host plugin handle; without it the component starts with no
@@ -144,6 +146,14 @@ public sealed class EventPublisherComponent : ICarrierComponent
             );
             _subscriptions.Add(
                 EventBus.Register(plugin, "PlayerInteractEvent", OnPlayerInteract, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(
+                    plugin,
+                    "PlayerInteractActorEvent",
+                    OnPlayerInteractActor,
+                    scope: scope
+                )
             );
             _subscriptions.Add(
                 EventBus.Register(plugin, "ActorDeathEvent", OnActorDeath, scope: scope)
@@ -448,6 +458,43 @@ public sealed class EventPublisherComponent : ICarrierComponent
             );
         }
 
+        _bus?.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            interact.Cancel();
+        }
+    }
+
+    private void OnPlayerInteractActor(NativeEvent native)
+    {
+        var interact = native.AsPlayerInteractActor();
+        if (interact is not { Player: { } player, Actor: { } actor })
+        {
+            return;
+        }
+
+        var world = actor.Dimension?.getName() ?? string.Empty;
+        var x = 0;
+        var y = 0;
+        var z = 0;
+        using var location = actor.Location;
+        if (location is not null)
+        {
+            x = location.getBlockX();
+            y = location.getBlockY();
+            z = location.getBlockZ();
+        }
+
+        var contract = new ContractInteractActor(
+            new EndstonePlayerView(player),
+            actor.Type,
+            actor.Id,
+            actor.RuntimeId,
+            world,
+            x,
+            y,
+            z
+        );
         _bus?.Publish(contract);
         if (contract.IsCancelled)
         {
