@@ -195,7 +195,9 @@ and returns false from the hook, so the interaction is skipped. The other carrie
 an interact-actor event. The Slice 15 additions read the held main-hand item through the
 Idiomatic wrapper (`HasItem`/`ItemType`) and the actor's pre-state `IsSheared`/`IsLeashed` through
 the shim's `hosihikari_endstone_actor_state` export; a non-cancelled interaction schedules an
-observation-only `PlayerInteractActorAfterEvent` on the next tick through the server scheduler,
+observation-only `PlayerInteractActorAfterEvent` on the next tick through the server scheduler
+(two posted tasks, because Endstone's heartbeat runs before `Level::tick` and requires the read to
+land after the tick that applies the sheared/leashed flags),
 re-reads the actor state, classifies `PlayerInteractActorAction` (`Shear`/`Leash`/`Unleash` or
 `Generic`), and carries the pre-interaction item snapshot plus post-state flags. A cancelled
 interaction schedules no after event; an unreadable post-state or missing actor-state export is
