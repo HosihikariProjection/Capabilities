@@ -323,9 +323,28 @@ public sealed class EventPublisherComponent : ICarrierComponent
             return;
         }
 
-        var contract = new ContractChat(new EndstonePlayerView(player), chat.Message);
+        var sentMessage = chat.Message;
+        var sentFormat = chat.Format;
+        var recipientPlayers = chat.Recipients;
+        var recipients = new IPlayerView[recipientPlayers.Count];
+        for (var index = 0; index < recipients.Length; index++)
+        {
+            recipients[index] = new EndstonePlayerView(recipientPlayers[index]);
+        }
+
+        var contract = new ContractChat(
+            new EndstonePlayerView(player),
+            sentMessage,
+            sentFormat,
+            recipients
+        );
         _bus?.Publish(contract);
-        if (contract.Message != chat.Message)
+        if (contract.Format != sentFormat)
+        {
+            chat.Format = contract.Format;
+        }
+
+        if (contract.Message != sentMessage)
         {
             chat.Message = contract.Message;
         }
