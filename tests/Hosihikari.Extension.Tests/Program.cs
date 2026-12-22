@@ -379,8 +379,68 @@ Check(
     interactActor.X == 10 && interactActor.Y == 64 && interactActor.Z == -3
 );
 Check("interact actor starts uncancelled", !interactActor.IsCancelled);
+Check(
+    "interact actor defaults the item and state fields",
+    !interactActor.HasItem
+        && interactActor.ItemType == string.Empty
+        && !interactActor.IsSheared
+        && !interactActor.IsLeashed
+);
 interactActor.Cancel();
 Check("interact actor cancels", interactActor.IsCancelled);
+var fullInteractActor = new PlayerInteractActorEvent(
+    new FakePlayer(),
+    "minecraft:sheep",
+    77,
+    88UL,
+    "Overworld",
+    1,
+    2,
+    3,
+    hasItem: true,
+    itemType: "minecraft:shears",
+    isSheared: true,
+    isLeashed: true
+);
+Check(
+    "interact actor keeps its item and pre-interaction state",
+    fullInteractActor.HasItem
+        && fullInteractActor.ItemType == "minecraft:shears"
+        && fullInteractActor.IsSheared
+        && fullInteractActor.IsLeashed
+);
+var noItemInteractActor = new PlayerInteractActorEvent(
+    new FakePlayer(),
+    "minecraft:sheep",
+    1,
+    2,
+    "Overworld",
+    0,
+    0,
+    0,
+    hasItem: false,
+    itemType: "minecraft:shears"
+);
+Check(
+    "interact actor clears the item type when no item is held",
+    !noItemInteractActor.HasItem && noItemInteractActor.ItemType == string.Empty
+);
+var nullItemInteractActor = new PlayerInteractActorEvent(
+    new FakePlayer(),
+    "minecraft:sheep",
+    1,
+    2,
+    "Overworld",
+    0,
+    0,
+    0,
+    hasItem: true,
+    itemType: null
+);
+Check(
+    "interact actor normalizes a null item type",
+    nullItemInteractActor.HasItem && nullItemInteractActor.ItemType == string.Empty
+);
 Check(
     "interact actor rejects a null player",
     Throws<ArgumentNullException>(() =>
@@ -397,6 +457,255 @@ Check(
     "interact actor rejects a null world",
     Throws<ArgumentNullException>(() =>
         new PlayerInteractActorEvent(new FakePlayer(), "t", 1, 2, null!, 0, 0, 0)
+    )
+);
+
+// Actor interaction results: observation-only after event and its action classification.
+Check(
+    "interact actor actions mirror the agreed values",
+    (int)PlayerInteractActorAction.Generic == 0
+        && (int)PlayerInteractActorAction.Shear == 1
+        && (int)PlayerInteractActorAction.Leash == 2
+        && (int)PlayerInteractActorAction.Unleash == 3
+);
+var interactActorAfter = new PlayerInteractActorAfterEvent(
+    new FakePlayer(),
+    "minecraft:sheep",
+    77,
+    88UL,
+    "Overworld",
+    1,
+    2,
+    3,
+    PlayerInteractActorAction.Shear,
+    hasItem: true,
+    itemType: "minecraft:shears",
+    isSheared: true,
+    isLeashed: false
+);
+Check("interact actor after keeps its player", interactActorAfter.Player.Name == "Steve");
+Check("interact actor after keeps its actor type", interactActorAfter.ActorType == "minecraft:sheep");
+Check(
+    "interact actor after keeps its ids",
+    interactActorAfter.ActorId == 77 && interactActorAfter.ActorRuntimeId == 88UL
+);
+Check("interact actor after keeps its world", interactActorAfter.World == "Overworld");
+Check(
+    "interact actor after keeps its coordinates",
+    interactActorAfter is { X: 1, Y: 2, Z: 3 }
+);
+Check(
+    "interact actor after keeps its item snapshot",
+    interactActorAfter.HasItem && interactActorAfter.ItemType == "minecraft:shears"
+);
+Check(
+    "interact actor after keeps its action and post-state",
+    interactActorAfter.Action == PlayerInteractActorAction.Shear
+        && interactActorAfter.IsSheared
+        && !interactActorAfter.IsLeashed
+);
+Check(
+    "interact actor after is not cancellable",
+    interactActorAfter is ExtensionEvent
+        && !typeof(CancellableExtensionEvent).IsAssignableFrom(
+            typeof(PlayerInteractActorAfterEvent)
+        )
+);
+var bareInteractActorAfter = new PlayerInteractActorAfterEvent(
+    new FakePlayer(),
+    "minecraft:zombie",
+    1,
+    2,
+    "Overworld",
+    0,
+    0,
+    0,
+    PlayerInteractActorAction.Generic
+);
+Check(
+    "interact actor after defaults item and post-state",
+    !bareInteractActorAfter.HasItem
+        && bareInteractActorAfter.ItemType == string.Empty
+        && !bareInteractActorAfter.IsSheared
+        && !bareInteractActorAfter.IsLeashed
+        && bareInteractActorAfter.Action == PlayerInteractActorAction.Generic
+);
+Check(
+    "interact actor after clears the item type when no item is held",
+    new PlayerInteractActorAfterEvent(
+        new FakePlayer(),
+        "minecraft:zombie",
+        1,
+        2,
+        "Overworld",
+        0,
+        0,
+        0,
+        PlayerInteractActorAction.Generic,
+        hasItem: false,
+        itemType: "minecraft:stick"
+    ).ItemType == string.Empty
+);
+Check(
+    "interact actor after normalizes a null item type",
+    new PlayerInteractActorAfterEvent(
+        new FakePlayer(),
+        "minecraft:zombie",
+        1,
+        2,
+        "Overworld",
+        0,
+        0,
+        0,
+        PlayerInteractActorAction.Generic,
+        hasItem: true,
+        itemType: null
+    ).ItemType == string.Empty
+);
+Check(
+    "interact actor after rejects an unknown action",
+    Throws<ArgumentOutOfRangeException>(() =>
+        new PlayerInteractActorAfterEvent(
+            new FakePlayer(),
+            "minecraft:zombie",
+            1,
+            2,
+            "Overworld",
+            0,
+            0,
+            0,
+            (PlayerInteractActorAction)99
+        )
+    )
+);
+Check(
+    "interact actor after rejects a null player",
+    Throws<ArgumentNullException>(() =>
+        new PlayerInteractActorAfterEvent(
+            null!,
+            "t",
+            1,
+            2,
+            "w",
+            0,
+            0,
+            0,
+            PlayerInteractActorAction.Generic
+        )
+    )
+);
+Check(
+    "interact actor after rejects a null actor type",
+    Throws<ArgumentNullException>(() =>
+        new PlayerInteractActorAfterEvent(
+            new FakePlayer(),
+            null!,
+            1,
+            2,
+            "w",
+            0,
+            0,
+            0,
+            PlayerInteractActorAction.Generic
+        )
+    )
+);
+Check(
+    "interact actor after rejects a null world",
+    Throws<ArgumentNullException>(() =>
+        new PlayerInteractActorAfterEvent(
+            new FakePlayer(),
+            "t",
+            1,
+            2,
+            null!,
+            0,
+            0,
+            0,
+            PlayerInteractActorAction.Generic
+        )
+    )
+);
+
+// Sign edit events: observation-only snapshot of one face's four lines.
+Check(
+    "sign faces mirror the front and back values",
+    (int)SignFace.Front == 0 && (int)SignFace.Back == 1
+);
+var signLines = new List<string> { "Top", "", "Third", "Bottom" };
+var signEdit = new PlayerSignEditEvent(
+    new FakePlayer(),
+    "Overworld",
+    11,
+    64,
+    -9,
+    SignFace.Back,
+    signLines
+);
+signLines[0] = "changed";
+Check("sign edit keeps its player", signEdit.Player.Name == "Steve");
+Check("sign edit keeps its world", signEdit.World == "Overworld");
+Check("sign edit keeps its coordinates", signEdit is { X: 11, Y: 64, Z: -9 });
+Check("sign edit keeps its face", signEdit.Face == SignFace.Back);
+Check(
+    "sign edit copies its lines and preserves blanks",
+    signEdit.Lines is ["Top", "", "Third", "Bottom"]
+);
+Check(
+    "sign edit is not cancellable",
+    signEdit is ExtensionEvent
+        && !typeof(CancellableExtensionEvent).IsAssignableFrom(typeof(PlayerSignEditEvent))
+);
+Check(
+    "sign edit rejects a null player",
+    Throws<ArgumentNullException>(() =>
+        new PlayerSignEditEvent(null!, "w", 0, 0, 0, SignFace.Front, ["a", "b", "c", "d"])
+    )
+);
+Check(
+    "sign edit rejects a null world",
+    Throws<ArgumentNullException>(() =>
+        new PlayerSignEditEvent(new FakePlayer(), null!, 0, 0, 0, SignFace.Front, ["a", "b", "c", "d"])
+    )
+);
+Check(
+    "sign edit rejects an unknown face",
+    Throws<ArgumentOutOfRangeException>(() =>
+        new PlayerSignEditEvent(
+            new FakePlayer(),
+            "w",
+            0,
+            0,
+            0,
+            (SignFace)99,
+            ["a", "b", "c", "d"]
+        )
+    )
+);
+Check(
+    "sign edit rejects null lines",
+    Throws<ArgumentNullException>(() =>
+        new PlayerSignEditEvent(new FakePlayer(), "w", 0, 0, 0, SignFace.Front, null!)
+    )
+);
+Check(
+    "sign edit rejects a wrong line count",
+    Throws<ArgumentException>(() =>
+        new PlayerSignEditEvent(new FakePlayer(), "w", 0, 0, 0, SignFace.Front, ["a", "b", "c"])
+    )
+);
+Check(
+    "sign edit rejects a null line",
+    Throws<ArgumentException>(() =>
+        new PlayerSignEditEvent(
+            new FakePlayer(),
+            "w",
+            0,
+            0,
+            0,
+            SignFace.Front,
+            ["a", null!, "c", "d"]
+        )
     )
 );
 

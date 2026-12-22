@@ -6,7 +6,10 @@ namespace Hosihikari.Extension.Event;
 /// <remarks>
 /// The interaction happens before the carrier performs the vanilla interaction. The event carries
 /// the clicked actor's identifier, unique id and runtime id, plus the actor's world (dimension)
-/// and block coordinates. Cancelling the event asks the carrier not to perform the interaction.
+/// and block coordinates. It also snapshots the player's held item (<see cref="HasItem"/> and
+/// <see cref="ItemType"/>) and the actor's pre-interaction sheared and leashed state. Cancelling
+/// the event asks the carrier not to perform the interaction and schedules no
+/// <see cref="PlayerInteractActorAfterEvent"/>.
 /// </remarks>
 public sealed class PlayerInteractActorEvent : CancellableExtensionEvent
 {
@@ -19,7 +22,11 @@ public sealed class PlayerInteractActorEvent : CancellableExtensionEvent
         string world,
         int x,
         int y,
-        int z
+        int z,
+        bool hasItem = false,
+        string? itemType = null,
+        bool isSheared = false,
+        bool isLeashed = false
     )
     {
         Player = player ?? throw new ArgumentNullException(nameof(player));
@@ -30,6 +37,10 @@ public sealed class PlayerInteractActorEvent : CancellableExtensionEvent
         X = x;
         Y = y;
         Z = z;
+        HasItem = hasItem;
+        ItemType = hasItem ? itemType ?? string.Empty : string.Empty;
+        IsSheared = isSheared;
+        IsLeashed = isLeashed;
     }
 
     /// <summary>The player that interacted.</summary>
@@ -55,4 +66,19 @@ public sealed class PlayerInteractActorEvent : CancellableExtensionEvent
 
     /// <summary>The actor's block z coordinate.</summary>
     public int Z { get; }
+
+    /// <summary>Whether the player held an item at the time of the interaction.</summary>
+    public bool HasItem { get; }
+
+    /// <summary>
+    /// The held item's identifier, for example <c>minecraft:shears</c>; empty when the player
+    /// held no item or the carrier did not report one.
+    /// </summary>
+    public string ItemType { get; }
+
+    /// <summary>Whether the actor was sheared before the interaction.</summary>
+    public bool IsSheared { get; }
+
+    /// <summary>Whether the actor was leashed before the interaction.</summary>
+    public bool IsLeashed { get; }
 }

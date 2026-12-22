@@ -192,7 +192,13 @@ coordinates (`X`/`Y`/`Z`, read from the owned `getLocation()` copy, released aft
 Endstone raises the native event from `script_player_gameplay_handler`
 (`PlayerInteractWithEntityBeforeEvent`) before the vanilla interaction; cancelling calls `Cancel()`
 and returns false from the hook, so the interaction is skipped. The other carriers do not project
-an interact-actor event.
+an interact-actor event. The Slice 15 contract additions (`HasItem`/`ItemType` and pre-state
+`IsSheared`/`IsLeashed` on `PlayerInteractActorEvent`, the observation-only
+`PlayerInteractActorAfterEvent` with its `PlayerInteractActorAction`, and `PlayerSignEditEvent`
+with `SignFace` and its four-line `Lines` snapshot) and the Idiomatic `Signs.TryRead`/`SignText`
+and `Actor.IsSheared`/`IsLeashed` wrappers are landed and unit-tested; the Endstone adapter and
+publisher wiring (and the shim's actor-state/sign-read exports) is still pending, so those new
+fields and events are not live yet.
 
 The Endstone event publisher also registers `PlayerCommandEvent` through the Idiomatic
 `Event.AsPlayerCommand()` wrapper (`Player` / writable `Command` / `IsCancelled` / `Cancel`).
