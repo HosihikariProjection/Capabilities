@@ -2,6 +2,7 @@ using System.Collections;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text;
 using Hosihikari;
 using Hosihikari.Binding;
 using Hosihikari.Extension.Abstractions;
@@ -834,6 +835,57 @@ Check(
             == GameMode.Adventure
         && EndstoneEventPublisher.MapGameMode(Hosihikari.Binding.Endstone.GameMode.Spectator)
             == GameMode.Spectator
+);
+Check(
+    "Endstone interact-actor actions classify state changes",
+    EndstoneEventPublisher.MapInteractActorAction(false, false, true, false)
+        == PlayerInteractActorAction.Shear
+        && EndstoneEventPublisher.MapInteractActorAction(false, false, false, true)
+            == PlayerInteractActorAction.Leash
+        && EndstoneEventPublisher.MapInteractActorAction(false, true, false, false)
+            == PlayerInteractActorAction.Unleash
+        && EndstoneEventPublisher.MapInteractActorAction(false, false, false, false)
+            == PlayerInteractActorAction.Generic
+        && EndstoneEventPublisher.MapInteractActorAction(true, false, true, false)
+            == PlayerInteractActorAction.Generic
+        && EndstoneEventPublisher.MapInteractActorAction(true, true, false, true)
+            == PlayerInteractActorAction.Generic
+        && EndstoneEventPublisher.MapInteractActorAction(false, false, true, true)
+            == PlayerInteractActorAction.Shear
+);
+var signLinesPayload = Encoding.UTF8.GetBytes("Top\0\0第三行\0Bottom\0");
+Check(
+    "Endstone sign packet bridge decodes four NUL-terminated edit lines",
+    EndstoneSignPacketBridge.TryDecodeLines(
+        signLinesPayload,
+        signLinesPayload.Length,
+        out var decodedSignLines
+    )
+        && decodedSignLines is ["Top", "", "第三行", "Bottom"]
+);
+Check(
+    "Endstone sign packet bridge rejects a short payload",
+    !EndstoneSignPacketBridge.TryDecodeLines(
+        Encoding.UTF8.GetBytes("a\0b\0c\0"),
+        6,
+        out _
+    )
+);
+Check(
+    "Endstone sign packet bridge rejects a missing terminator",
+    !EndstoneSignPacketBridge.TryDecodeLines(
+        Encoding.UTF8.GetBytes("a\0b\0c\0d"),
+        7,
+        out _
+    )
+);
+Check(
+    "Endstone sign packet bridge rejects trailing bytes",
+    !EndstoneSignPacketBridge.TryDecodeLines(
+        Encoding.UTF8.GetBytes("a\0b\0c\0d\0x"),
+        9,
+        out _
+    )
 );
 
 // Container transactions are read-only observations, one event per changed stack.
