@@ -12,14 +12,17 @@ using ContractBlockPlace = Hosihikari.Extension.Event.BlockPlaceEvent;
 using ContractBlockSnapshot = Hosihikari.Extension.Event.BlockSnapshot;
 using ContractChat = Hosihikari.Extension.Event.PlayerChatEvent;
 using ContractCommand = Hosihikari.Extension.Event.PlayerCommandEvent;
+using ContractDamage = Hosihikari.Extension.Event.EntityDamageEvent;
 using ContractDeath = Hosihikari.Extension.Event.EntityDeathEvent;
 using ContractInteract = Hosihikari.Extension.Event.PlayerInteractEvent;
 using ContractInteractAction = Hosihikari.Extension.Event.PlayerInteractAction;
 using ContractJoin = Hosihikari.Extension.Event.PlayerJoinEvent;
 using ContractLeave = Hosihikari.Extension.Event.PlayerLeaveEvent;
 using ContractPickupItem = Hosihikari.Extension.Event.PlayerPickupItemEvent;
+using ContractRespawn = Hosihikari.Extension.Event.PlayerRespawnEvent;
 using InteropActor = Hosihikari.Binding.LeviLamina.Interop.Actor;
 using InteropActorDamageSource = Hosihikari.Binding.LeviLamina.Interop.ActorDamageSource;
+using InteropActorHurt = Hosihikari.Binding.LeviLamina.Interop.ll.@event.ActorHurtEvent;
 using InteropActorType = Hosihikari.Binding.LeviLamina.Interop.ActorType;
 using InteropActorUniqueID = Hosihikari.Binding.LeviLamina.Interop.ActorUniqueID;
 using InteropBlockPos = Hosihikari.Binding.LeviLamina.Interop.BlockPos;
@@ -40,6 +43,7 @@ using InteropPickUpItem = Hosihikari.Binding.LeviLamina.Interop.ll.@event.Player
 using InteropPlayer = Hosihikari.Binding.LeviLamina.Interop.Player;
 using InteropPlayerDie = Hosihikari.Binding.LeviLamina.Interop.ll.@event.PlayerDieEvent;
 using InteropPlacingBlock = Hosihikari.Binding.LeviLamina.Interop.ll.@event.PlayerPlacingBlockEvent;
+using InteropPlayerRespawn = Hosihikari.Binding.LeviLamina.Interop.ll.@event.PlayerRespawnEvent;
 using InteropServerPlayer = Hosihikari.Binding.LeviLamina.Interop.ServerPlayer;
 
 namespace Hosihikari.Extension.Event.LeviLamina;
@@ -58,8 +62,11 @@ namespace Hosihikari.Extension.Event.LeviLamina;
 /// <c>PlayerPlacingBlockEvent</c> feeds <c>BlockPlaceEvent</c>;
 /// <c>PlayerInteractBlockEvent</c> feeds <c>PlayerInteractEvent</c> as
 /// <c>RightClickBlock</c>; <c>MobDieEvent</c> and <c>PlayerDieEvent</c> feed
-/// <c>EntityDeathEvent</c>; and <c>PlayerPickUpItemEvent</c> feeds
-/// <c>PlayerPickupItemEvent</c>. <c>PlayerDropItemEvent</c> has no loader event on this line.
+/// <c>EntityDeathEvent</c>; <c>PlayerPickUpItemEvent</c> feeds
+/// <c>PlayerPickupItemEvent</c>; <c>PlayerRespawnEvent</c> feeds <c>PlayerRespawnEvent</c>;
+/// and <c>ActorHurtEvent</c> feeds <c>EntityDamageEvent</c> with the native damage reference
+/// written back and cancellation forwarded to the loader's cancellable hook.
+/// <c>PlayerDropItemEvent</c> has no loader event on this line.
 /// </para>
 /// <para>
 /// Block snapshots on this carrier carry the block type only: the projected <c>Block</c> surface
@@ -131,6 +138,10 @@ public sealed class EventPublisherComponent : ICarrierComponent
         Listen(playerDeathName, OnPlayerDie);
         var (pickupName, _) = InteropPickUpItem.eventId();
         Listen(pickupName, OnPlayerPickupItem);
+        var (respawnName, _) = InteropPlayerRespawn.eventId();
+        Listen(respawnName, OnPlayerRespawn);
+        var (hurtName, _) = InteropActorHurt.eventId();
+        Listen(hurtName, OnEntityDamage);
 
         EventExtension.MarkAvailable();
         return ValueTask.CompletedTask;
@@ -571,6 +582,81 @@ public sealed class EventPublisherComponent : ICarrierComponent
         if (contract.IsCancelled)
         {
             pickup.AsCancellable_ll__event__PlayerEvent_()?.cancel();
+        }
+    }
+
+    private void OnPlayerRespawn(InteropEvent native)
+    {
+        var bus = _bus;
+        if (bus is null || native.TryAsPlayerRespawnEvent() is not { } respawn)
+        {
+            return;
+        }
+
+        if (respawn.AsPlayerEvent()?.self() is not { } player)
+        {
+            return;
+        }
+
+        bus.Publish(new ContractRespawn(new LeviLaminaPlayerView(player)));
+    }
+
+    private unsafe void OnEntityDamage(InteropEvent native)
+    {
+        var bus = _bus;
+        if (bus is null || native.TryAsActorHurtEvent() is not { } hurt)
+        {
+            return;
+        }
+
+        var actor = hurt.AsActorEvent()?.self();
+        if (actor is null)
+        {
+            return;
+        }
+
+        var source = hurt.source();
+        var attribution = ReadDeathAttribution(source);
+        var entityType = actor.getTypeName();
+        IPlayerView? player = null;
+        if (
+            string.Equals(entityType, "minecraft:player", StringComparison.Ordinal)
+            && actor.TryAsPlayer() is { } actorPlayer
+        )
+        {
+            player = new LeviLaminaPlayerView(actorPlayer);
+        }
+
+        var pointer = hurt.damage();
+        var damage = 0f;
+        if (pointer is { } address && address != 0)
+        {
+            damage = *(float*)address;
+        }
+
+        var (world, x, y, z) = ReadPosition(actor);
+        var contract = new ContractDamage(
+            entityType,
+            player,
+            attribution.Killer,
+            LeviLaminaEventMapping.DamageTypeName(source),
+            damage,
+            world,
+            x,
+            y,
+            z,
+            attribution.KillerEntityType,
+            attribution.KillerEntityId
+        );
+        bus.Publish(contract);
+        if (pointer is { } writeAddress && writeAddress != 0 && contract.Damage != damage)
+        {
+            *(float*)writeAddress = contract.Damage;
+        }
+
+        if (contract.IsCancelled)
+        {
+            hurt.AsCancellable_ll__event__ActorEvent_()?.cancel();
         }
     }
 
