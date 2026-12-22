@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using ContractBlockBreak = Hosihikari.Extension.Event.BlockBreakEvent;
 using ContractBlockFace = Hosihikari.Extension.Event.BlockFace;
 using ContractBlockPlace = Hosihikari.Extension.Event.BlockPlaceEvent;
+using ContractBlockSnapshot = Hosihikari.Extension.Event.BlockSnapshot;
 using ContractChat = Hosihikari.Extension.Event.PlayerChatEvent;
 using ContractCommand = Hosihikari.Extension.Event.PlayerCommandEvent;
 using ContractDeath = Hosihikari.Extension.Event.EntityDeathEvent;
@@ -381,6 +382,8 @@ public sealed class EventPublisherComponent : ICarrierComponent
 
         using var data = placed.Data;
         var itemType = placeEvent.ItemType;
+        var replacedBlock = ReadBlockSnapshot(placeEvent.BlockReplaced);
+        var againstBlock = ReadBlockSnapshot(placeEvent.BlockAgainst);
         var contract = new ContractBlockPlace(
             new EndstonePlayerView(player),
             placed.Dimension?.getName() ?? string.Empty,
@@ -390,7 +393,9 @@ public sealed class EventPublisherComponent : ICarrierComponent
             placed.Type,
             data?.BlockStates,
             itemType.Length > 0,
-            itemType
+            itemType,
+            replacedBlock,
+            againstBlock
         );
         _bus?.Publish(contract);
         if (contract.IsCancelled)
@@ -663,6 +668,17 @@ public sealed class EventPublisherComponent : ICarrierComponent
             5 => ContractBlockFace.East,
             _ => ContractBlockFace.Unknown,
         };
+
+    private static ContractBlockSnapshot? ReadBlockSnapshot(Hosihikari.Binding.Endstone.Block? block)
+    {
+        if (block is null)
+        {
+            return null;
+        }
+
+        using var data = block.Data;
+        return new ContractBlockSnapshot(block.X, block.Y, block.Z, block.Type, data?.BlockStates);
+    }
 }
 
 internal sealed class EndstonePlayerView(Player player) : IPlayerView

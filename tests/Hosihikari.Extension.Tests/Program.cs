@@ -528,6 +528,62 @@ Check(
     "place clears the item type when no item is held",
     !placeNoItemWithType.HasItem && placeNoItemWithType.ItemType == string.Empty
 );
+Check(
+    "place defaults to no adjacent blocks",
+    placeEvent.ReplacedBlock is null && placeEvent.AgainstBlock is null
+);
+var replacedStates = new Dictionary<string, object> { ["stage"] = 1, ["half"] = "bottom" };
+var replacedSnapshot = new BlockSnapshot(1, 2, 3, "minecraft:water", replacedStates);
+var againstSnapshot = new BlockSnapshot(
+    1,
+    1,
+    3,
+    "minecraft:stone",
+    new Dictionary<string, object> { ["lit"] = true }
+);
+var placeWithBlocks = new BlockPlaceEvent(
+    new FakePlayer(),
+    "minecraft:overworld",
+    1,
+    2,
+    3,
+    "minecraft:oak_log",
+    null,
+    false,
+    null,
+    replacedSnapshot,
+    againstSnapshot
+);
+Check(
+    "place keeps its replaced block",
+    placeWithBlocks.ReplacedBlock is { X: 1, Y: 2, Z: 3, BlockType: "minecraft:water" }
+        && placeWithBlocks.ReplacedBlock.BlockStates["stage"] is 1
+        && placeWithBlocks.ReplacedBlock.BlockStatesJson
+            == """{"half":"bottom","stage":1}"""
+);
+Check(
+    "place keeps its against block",
+    placeWithBlocks.AgainstBlock is { X: 1, Y: 1, Z: 3, BlockType: "minecraft:stone" }
+        && placeWithBlocks.AgainstBlock.BlockStates["lit"] is true
+        && placeWithBlocks.AgainstBlock.BlockStatesJson == """{"lit":true}"""
+);
+replacedStates["stage"] = 9;
+Check(
+    "block snapshots copy the source states",
+    placeWithBlocks.ReplacedBlock?.BlockStates["stage"] is 1
+);
+Check(
+    "block snapshots default to empty states",
+    new BlockSnapshot(0, 0, 0, "minecraft:air") is
+    {
+        BlockStates.Count: 0,
+        BlockStatesJson: null
+    }
+);
+Check(
+    "block snapshots reject a null type",
+    Throws<ArgumentNullException>(() => new BlockSnapshot(0, 0, 0, null!))
+);
 placeEvent.Cancel();
 Check("place cancels", placeEvent.IsCancelled);
 Check(
@@ -747,6 +803,16 @@ unsafe
     Check("levilamina faces map onto the contract", mapped);
     Check("levilamina missing face pointer is unknown", LeviLaminaEventPublisher.ReadFace(null) == BlockFace.Unknown);
     Check("levilamina zero face pointer is unknown", LeviLaminaEventPublisher.ReadFace(0) == BlockFace.Unknown);
+    Check(
+        "levilamina against position is one step along the clicked face",
+        LeviLaminaEventPublisher.AgainstPosition(10, 20, 30, BlockFace.Down) is (10, 21, 30)
+            && LeviLaminaEventPublisher.AgainstPosition(10, 20, 30, BlockFace.Up) is (10, 19, 30)
+            && LeviLaminaEventPublisher.AgainstPosition(10, 20, 30, BlockFace.North) is (10, 20, 31)
+            && LeviLaminaEventPublisher.AgainstPosition(10, 20, 30, BlockFace.South) is (10, 20, 29)
+            && LeviLaminaEventPublisher.AgainstPosition(10, 20, 30, BlockFace.West) is (11, 20, 30)
+            && LeviLaminaEventPublisher.AgainstPosition(10, 20, 30, BlockFace.East) is (9, 20, 30)
+            && LeviLaminaEventPublisher.AgainstPosition(10, 20, 30, BlockFace.Unknown) is null
+    );
 }
 Check(
     "interact rejects a null player",
@@ -2065,8 +2131,8 @@ Check(
         );
     }
 
-    // Version 3 record layout and payload helpers.
-    Check("the Bedrock event record is 304 bytes", Marshal.SizeOf<NativeEvent>() == 304);
+    // Version 4 record layout and payload helpers.
+    Check("the Bedrock event record is 392 bytes", Marshal.SizeOf<NativeEvent>() == 392);
     Check(
         "the Bedrock event v2 fields start at offset 96",
         Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.Killer)).ToInt32() == 96
@@ -2090,6 +2156,19 @@ Check(
             && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.ClickedX)).ToInt32() == 288
             && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.ClickedY)).ToInt32() == 292
             && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.ClickedZ)).ToInt32() == 296
+    );
+    Check(
+        "the Bedrock event v4 fields start at offset 300",
+        Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.ReplacedX)).ToInt32() == 300
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.ReplacedY)).ToInt32() == 304
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.ReplacedZ)).ToInt32() == 308
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.ReplacedBlockType)).ToInt32() == 312
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.ReplacedBlockStates)).ToInt32() == 328
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.AgainstX)).ToInt32() == 344
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.AgainstY)).ToInt32() == 348
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.AgainstZ)).ToInt32() == 352
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.AgainstBlockType)).ToInt32() == 360
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.AgainstBlockStates)).ToInt32() == 376
     );
     Check(
         "Bedrock block states parse bool/string/int values",
@@ -2211,6 +2290,16 @@ Check(
         BlockType = "minecraft:oak_log",
         BlockStates = "{}",
         ItemType = "minecraft:oak_log",
+        ReplacedX = 1,
+        ReplacedY = 2,
+        ReplacedZ = 3,
+        ReplacedBlockType = "minecraft:air",
+        ReplacedBlockStates = "{}",
+        AgainstX = 1,
+        AgainstY = 1,
+        AgainstZ = 3,
+        AgainstBlockType = "minecraft:stone",
+        AgainstBlockStates = "{\"lit\":true}",
     };
     eventBridge.Emit(blockPlaceEvent);
     var blockPlacePublished = eventBus.Published.OfType<BlockPlaceEvent>().Last();
@@ -2225,6 +2314,14 @@ Check(
     Check(
         "block place carries its held item",
         blockPlacePublished.HasItem && blockPlacePublished.ItemType == "minecraft:oak_log"
+    );
+    Check(
+        "block place carries its replaced and against blocks",
+        blockPlacePublished.ReplacedBlock is { X: 1, Y: 2, Z: 3, BlockType: "minecraft:air" }
+            && blockPlacePublished.ReplacedBlock.BlockStates.Count == 0
+            && blockPlacePublished.AgainstBlock is { X: 1, Y: 1, Z: 3, BlockType: "minecraft:stone" }
+            && blockPlacePublished.AgainstBlock.BlockStates["lit"] is true
+            && blockPlacePublished.AgainstBlock.BlockStatesJson == "{\"lit\":true}"
     );
     using (eventBus.Subscribe<BlockPlaceEvent>(contract => contract.Cancel()))
     {
@@ -2245,7 +2342,13 @@ Check(
         Check("a cancelled block place is written back", cancelledPlace.Cancelled);
         Check(
             "a block place without item_type has no held item",
-            eventBus.Published.OfType<BlockPlaceEvent>().Last() is { HasItem: false, ItemType: "" }
+            eventBus.Published.OfType<BlockPlaceEvent>().Last() is
+            {
+                HasItem: false,
+                ItemType: "",
+                ReplacedBlock: null,
+                AgainstBlock: null
+            }
         );
     }
 

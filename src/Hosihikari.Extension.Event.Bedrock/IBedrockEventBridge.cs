@@ -107,6 +107,36 @@ internal sealed class BedrockEvent
     /// <summary>The clicked position's z coordinate, relative to the block corner (0..1).</summary>
     public float ClickedZ { get; init; }
 
+    /// <summary>The replaced block's x coordinate, for block place only.</summary>
+    public int ReplacedX { get; init; }
+
+    /// <summary>The replaced block's y coordinate, for block place only.</summary>
+    public int ReplacedY { get; init; }
+
+    /// <summary>The replaced block's z coordinate, for block place only.</summary>
+    public int ReplacedZ { get; init; }
+
+    /// <summary>The replaced block's identifier, for block place only; empty when absent.</summary>
+    public string ReplacedBlockType { get; init; } = string.Empty;
+
+    /// <summary>The replaced block's states as a JSON object, for block place only.</summary>
+    public string ReplacedBlockStates { get; init; } = string.Empty;
+
+    /// <summary>The against block's x coordinate, for block place only.</summary>
+    public int AgainstX { get; init; }
+
+    /// <summary>The against block's y coordinate, for block place only.</summary>
+    public int AgainstY { get; init; }
+
+    /// <summary>The against block's z coordinate, for block place only.</summary>
+    public int AgainstZ { get; init; }
+
+    /// <summary>The against block's identifier, for block place only; empty when absent.</summary>
+    public string AgainstBlockType { get; init; } = string.Empty;
+
+    /// <summary>The against block's states as a JSON object, for block place only.</summary>
+    public string AgainstBlockStates { get; init; } = string.Empty;
+
     /// <summary>Whether the dead entity is a player.</summary>
     public bool IsPlayer { get; init; }
 
