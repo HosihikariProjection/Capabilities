@@ -20,6 +20,7 @@ using ContractLeave = Hosihikari.Extension.Event.PlayerLeaveEvent;
 using ContractPickupItem = Hosihikari.Extension.Event.PlayerPickupItemEvent;
 using InteropActor = Hosihikari.Binding.LeviLamina.Interop.Actor;
 using InteropActorDamageSource = Hosihikari.Binding.LeviLamina.Interop.ActorDamageSource;
+using InteropActorType = Hosihikari.Binding.LeviLamina.Interop.ActorType;
 using InteropActorUniqueID = Hosihikari.Binding.LeviLamina.Interop.ActorUniqueID;
 using InteropBlockPos = Hosihikari.Binding.LeviLamina.Interop.BlockPos;
 using InteropBlockSource = Hosihikari.Binding.LeviLamina.Interop.BlockSource;
@@ -661,10 +662,15 @@ public sealed class EventPublisherComponent : ICarrierComponent
             killer = new LeviLaminaPlayerView(InteropPlayer.Borrow(directHandle));
         }
 
+        // Match the Bedrock shim's presence rule: a source carries an entity when either its
+        // unique id is valid or its type is not Undefined, so a type-only source still reports
+        // the entity instead of falling back to the direct damaging entity.
+        var attributedPresent = attributedId != 0 || attributedType != (int)InteropActorType.Undefined;
+        var directPresent = directId != 0 || directType != (int)InteropActorType.Undefined;
         var (killerEntityType, killerEntityId) =
-            attributedId != 0
+            attributedPresent
                 ? (LeviLaminaEventMapping.ActorTypeName(attributedType), attributedId)
-                : directId != 0
+                : directPresent
                     ? (LeviLaminaEventMapping.ActorTypeName(directType), directId)
                     : (string.Empty, 0);
         return new DeathAttribution(killer, killerEntityType, killerEntityId);
