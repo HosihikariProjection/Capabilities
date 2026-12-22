@@ -66,9 +66,11 @@ namespace Hosihikari.Extension.Event.LeviLamina;
 /// <c>BlockStatesJson</c> is null. The block place snapshot's type comes from the item in the
 /// placing player's hand because the cancellable placing event carries only the position and
 /// face. Only right-click-on-block interactions exist on this carrier, so the air and left-click
-/// actions are never published. The killer view on a death event is resolved from the player
-/// registry remembered at join/disconnect, because the projected surface exposes no level lookup
-/// to turn a damage source's actor id into an actor.
+/// actions are never published. The killer view and `KillerEntityType`/`KillerEntityId` on a
+/// death event come from the damage source's attributed-then-direct entity (the player view
+/// through the player registry remembered at join/disconnect, because the projected surface
+/// exposes no level lookup to turn a damage source's actor id into an actor); the death message
+/// is not projected on this line and stays empty.
 /// </para>
 /// </remarks>
 public sealed class EventPublisherComponent : ICarrierComponent
@@ -476,17 +478,20 @@ public sealed class EventPublisherComponent : ICarrierComponent
         }
 
         var source = die.source();
+        var attribution = ReadDeathAttribution(source);
         var (world, x, y, z) = ReadPosition(actor);
         bus.Publish(
             new ContractDeath(
                 entityType,
                 null,
-                KillerView(source),
+                attribution.Killer,
                 LeviLaminaEventMapping.DamageTypeName(source),
                 world,
                 x,
                 y,
-                z
+                z,
+                attribution.KillerEntityType,
+                attribution.KillerEntityId
             )
         );
     }
@@ -506,17 +511,20 @@ public sealed class EventPublisherComponent : ICarrierComponent
 
         var actor = player.AsActor();
         var source = die.source();
+        var attribution = ReadDeathAttribution(source);
         var (world, x, y, z) = ReadPosition(actor);
         bus.Publish(
             new ContractDeath(
                 actor?.getTypeName() ?? "minecraft:player",
                 new LeviLaminaPlayerView(player),
-                KillerView(source),
+                attribution.Killer,
                 LeviLaminaEventMapping.DamageTypeName(source),
                 world,
                 x,
                 y,
-                z
+                z,
+                attribution.KillerEntityType,
+                attribution.KillerEntityId
             )
         );
     }
@@ -620,41 +628,70 @@ public sealed class EventPublisherComponent : ICarrierComponent
         return uniqueId is null ? null : uniqueId.rawID;
     }
 
-    private IPlayerView? KillerView(InteropActorDamageSource? source)
+    private DeathAttribution ReadDeathAttribution(InteropActorDamageSource? source)
     {
         if (source is null)
         {
-            return null;
+            return new DeathAttribution(null, string.Empty, 0);
         }
 
         // Prefer the attributed actor (a projectile's shooter) and fall back to the direct
         // damaging actor, matching the Endstone adapter's DamageSource.Actor / DamagingActor
         // preference. Both lookups allocate an ActorUniqueID copy that is released here.
-        return ResolvePlayerView(source._getEntityUniqueID())
-            ?? ResolvePlayerView(source._getDamagingEntityUniqueID());
+        var attributedId = ReadUniqueId(source._getEntityUniqueID());
+        var attributedType = source._getEntityType();
+        var directId = ReadUniqueId(source._getDamagingEntityUniqueID());
+        var directType = source._getDamagingEntityType();
+
+        IPlayerView? killer = null;
+        if (
+            attributedId != 0
+            && _playerHandles.TryGetValue(attributedId, out var attributedHandle)
+            && attributedHandle != 0
+        )
+        {
+            killer = new LeviLaminaPlayerView(InteropPlayer.Borrow(attributedHandle));
+        }
+        else if (
+            directId != 0
+            && _playerHandles.TryGetValue(directId, out var directHandle)
+            && directHandle != 0
+        )
+        {
+            killer = new LeviLaminaPlayerView(InteropPlayer.Borrow(directHandle));
+        }
+
+        var (killerEntityType, killerEntityId) =
+            attributedId != 0
+                ? (LeviLaminaEventMapping.ActorTypeName(attributedType), attributedId)
+                : directId != 0
+                    ? (LeviLaminaEventMapping.ActorTypeName(directType), directId)
+                    : (string.Empty, 0);
+        return new DeathAttribution(killer, killerEntityType, killerEntityId);
     }
 
-    private IPlayerView? ResolvePlayerView(InteropActorUniqueID? uniqueId)
+    private static long ReadUniqueId(InteropActorUniqueID? uniqueId)
     {
         if (uniqueId is null)
         {
-            return null;
+            return 0;
         }
 
         try
         {
-            if (!_playerHandles.TryGetValue(uniqueId.rawID, out var handle) || handle == 0)
-            {
-                return null;
-            }
-
-            return new LeviLaminaPlayerView(InteropPlayer.Borrow(handle));
+            return uniqueId.rawID;
         }
         finally
         {
             uniqueId.Dispose();
         }
     }
+
+    private readonly record struct DeathAttribution(
+        IPlayerView? Killer,
+        string KillerEntityType,
+        long KillerEntityId
+    );
 
     private static (string World, int X, int Y, int Z) ReadPosition(InteropActor? actor)
     {

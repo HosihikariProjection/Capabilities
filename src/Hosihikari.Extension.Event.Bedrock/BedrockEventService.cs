@@ -303,9 +303,26 @@ internal sealed class BedrockEventService
                 source.World,
                 source.X,
                 source.Y,
-                source.Z
+                source.Z,
+                source.KillerEntityType,
+                source.KillerEntityId,
+                source.IsPlayer ? source.DeathMessage : string.Empty,
+                source.IsPlayer
+                    ? ReadDeathMessageParameters(source.DeathMessageParameters)
+                    : Array.Empty<string>()
             )
         );
+    }
+
+    private IReadOnlyList<string> ReadDeathMessageParameters(string parameters)
+    {
+        if (BedrockEventPayload.TryParseStringArray(parameters, out var parsed))
+        {
+            return parsed;
+        }
+
+        _log("A death message parameter payload could not be parsed; the event carries no parameters.");
+        return Array.Empty<string>();
     }
 
     private void DispatchPlayerDropItem(BedrockEvent source)

@@ -146,6 +146,22 @@ internal sealed class BedrockEvent
     /// <summary>The damage type identifier, for death only.</summary>
     public string DamageType { get; init; } = string.Empty;
 
+    /// <summary>The killing entity's unique id, for death only; zero when none.</summary>
+    public long KillerEntityId { get; init; }
+
+    /// <summary>The killing entity's type identifier, for death only; empty when none.</summary>
+    public string KillerEntityType { get; init; } = string.Empty;
+
+    /// <summary>
+    /// The death message text (a literal message or translation key), for player death only.
+    /// </summary>
+    public string DeathMessage { get; init; } = string.Empty;
+
+    /// <summary>
+    /// The death message translation parameters as a JSON array string, for player death only.
+    /// </summary>
+    public string DeathMessageParameters { get; init; } = string.Empty;
+
     /// <summary>The command line, for command events only.</summary>
     public string Command { get; init; } = string.Empty;
 }
