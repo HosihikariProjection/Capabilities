@@ -18,10 +18,14 @@ using ContractGameModeChange = Hosihikari.Extension.Event.PlayerGameModeChangeEv
 using ContractInteract = Hosihikari.Extension.Event.PlayerInteractEvent;
 using ContractInteractAction = Hosihikari.Extension.Event.PlayerInteractAction;
 using ContractInteractActor = Hosihikari.Extension.Event.PlayerInteractActorEvent;
+using ContractInteractActorAction = Hosihikari.Extension.Event.PlayerInteractActorAction;
+using ContractInteractActorAfter = Hosihikari.Extension.Event.PlayerInteractActorAfterEvent;
 using ContractJoin = Hosihikari.Extension.Event.PlayerJoinEvent;
 using ContractLeave = Hosihikari.Extension.Event.PlayerLeaveEvent;
 using ContractPickupItem = Hosihikari.Extension.Event.PlayerPickupItemEvent;
 using ContractRespawn = Hosihikari.Extension.Event.PlayerRespawnEvent;
+using ContractSignEdit = Hosihikari.Extension.Event.PlayerSignEditEvent;
+using ContractSignFace = Hosihikari.Extension.Event.SignFace;
 using InteropPlugin = Hosihikari.Binding.Endstone.Interop.endstone.Plugin;
 using InteropPlayer = Hosihikari.Binding.Endstone.Interop.endstone.Player;
 using NativeEvent = Hosihikari.Binding.Endstone.Event;
@@ -63,10 +67,20 @@ namespace Hosihikari.Extension.Event.Endstone;
 /// <c>PlayerGameModeChangeEvent</c> feed the matching observation/cancellable contracts; only
 /// the game mode change is cancellable.
 /// </para>
+/// <para>
+/// <c>PlayerInteractActorEvent</c> carries the held main-hand item and the actor's pre-state
+/// sheared/leashed flags; a non-cancelled interaction schedules an observation-only
+/// <c>PlayerInteractActorAfterEvent</c> for the next tick, classifying the action from the
+/// before and after flags. Sign edits are published as <c>PlayerSignEditEvent</c> from the shim's
+/// packet parsing bridge over <c>PacketReceiveEvent</c> (BlockActorData) and
+/// <c>PacketSendEvent</c> (OpenSign, remembered for the edit-face fallback).
+/// </para>
 /// </remarks>
 public sealed class EventPublisherComponent : ICarrierComponent
 {
     private const int RecentDeathCapacity = 256;
+    private const int OpenSignPacketId = 303;
+    private const int BlockActorDataPacketId = 56;
 
     private readonly List<EventSubscription> _subscriptions = [];
     private readonly HashSet<long> _reportedDeaths = [];
@@ -78,6 +92,8 @@ public sealed class EventPublisherComponent : ICarrierComponent
     private ILogger? _logger;
     private PluginEnableGate? _gate;
     private EndstoneContainerService? _containerService;
+    private ServerExecutor? _afterExecutor;
+    private IEndstoneSignPacketBridge? _signPacketBridge;
 
     /// <inheritdoc/>
     public ValueTask StartAsync(ICarrierComponentContext context, CancellationToken token)
@@ -113,6 +129,8 @@ public sealed class EventPublisherComponent : ICarrierComponent
 
         _containerService?.Stop();
         _containerService = null;
+        _afterExecutor = null;
+        _signPacketBridge = null;
 
         foreach (var subscription in _subscriptions)
         {
@@ -199,6 +217,13 @@ public sealed class EventPublisherComponent : ICarrierComponent
             );
             _subscriptions.Add(
                 EventBus.Register(plugin, "PlayerPickupItemEvent", OnPlayerPickupItem, scope: scope)
+            );
+            StartSignPackets();
+            _subscriptions.Add(
+                EventBus.Register(plugin, "PacketSendEvent", OnPacketSend, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "PacketReceiveEvent", OnPacketReceive, scope: scope)
             );
             StartContainer();
             EventExtension.MarkAvailable();
@@ -519,32 +544,273 @@ public sealed class EventPublisherComponent : ICarrierComponent
             return;
         }
 
-        var world = actor.Dimension?.getName() ?? string.Empty;
-        var x = 0;
-        var y = 0;
-        var z = 0;
-        using var location = actor.Location;
-        if (location is not null)
+        var actorType = actor.Type;
+        var actorId = actor.Id;
+        var actorRuntimeId = actor.RuntimeId;
+        var (world, x, y, z) = ReadPosition(actor);
+        var itemType = interact.ItemType;
+        var hasItem = itemType.Length > 0;
+        var beforeSheared = false;
+        var beforeLeashed = false;
+        try
         {
-            x = location.getBlockX();
-            y = location.getBlockY();
-            z = location.getBlockZ();
+            beforeSheared = actor.IsSheared;
+            beforeLeashed = actor.IsLeashed;
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogWarning(exception, "The actor interaction state could not be read.");
         }
 
         var contract = new ContractInteractActor(
             new EndstonePlayerView(player),
-            actor.Type,
-            actor.Id,
-            actor.RuntimeId,
+            actorType,
+            actorId,
+            actorRuntimeId,
             world,
             x,
             y,
-            z
+            z,
+            hasItem,
+            itemType,
+            beforeSheared,
+            beforeLeashed
         );
         _bus?.Publish(contract);
         if (contract.IsCancelled)
         {
             interact.Cancel();
+            return;
+        }
+
+        ScheduleInteractActorAfter(
+            player,
+            actor,
+            actorType,
+            actorId,
+            actorRuntimeId,
+            world,
+            x,
+            y,
+            z,
+            hasItem,
+            itemType,
+            beforeSheared,
+            beforeLeashed
+        );
+    }
+
+    private void ScheduleInteractActorAfter(
+        Player player,
+        Actor actor,
+        string actorType,
+        long actorId,
+        ulong actorRuntimeId,
+        string world,
+        int x,
+        int y,
+        int z,
+        bool hasItem,
+        string itemType,
+        bool beforeSheared,
+        bool beforeLeashed
+    )
+    {
+        var bus = _bus;
+        var plugin = _plugin;
+        if (bus is null || plugin is null)
+        {
+            return;
+        }
+
+        ServerExecutor executor;
+        try
+        {
+            executor = _afterExecutor ??= new ServerExecutor(plugin);
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogWarning(exception, "The after-interaction task could not be scheduled.");
+            return;
+        }
+
+        try
+        {
+            executor.Post(() =>
+            {
+                try
+                {
+                    bool afterSheared;
+                    bool afterLeashed;
+                    try
+                    {
+                        afterSheared = actor.IsSheared;
+                        afterLeashed = actor.IsLeashed;
+                    }
+                    catch (Exception exception)
+                    {
+                        _logger?.LogWarning(
+                            exception,
+                            "The actor state after an interaction could not be read."
+                        );
+                        return;
+                    }
+
+                    var action = MapInteractActorAction(
+                        beforeSheared,
+                        beforeLeashed,
+                        afterSheared,
+                        afterLeashed
+                    );
+                    bus.Publish(
+                        new ContractInteractActorAfter(
+                            new EndstonePlayerView(player),
+                            actorType,
+                            actorId,
+                            actorRuntimeId,
+                            world,
+                            x,
+                            y,
+                            z,
+                            action,
+                            hasItem,
+                            itemType,
+                            afterSheared,
+                            afterLeashed
+                        )
+                    );
+                }
+                catch (Exception exception)
+                {
+                    _logger?.LogWarning(exception, "The after-interaction callback threw.");
+                }
+            });
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogWarning(exception, "The after-interaction task could not be scheduled.");
+        }
+    }
+
+    internal static ContractInteractActorAction MapInteractActorAction(
+        bool beforeSheared,
+        bool beforeLeashed,
+        bool afterSheared,
+        bool afterLeashed
+    )
+    {
+        if (!beforeSheared && afterSheared)
+        {
+            return ContractInteractActorAction.Shear;
+        }
+
+        if (!beforeLeashed && afterLeashed)
+        {
+            return ContractInteractActorAction.Leash;
+        }
+
+        if (beforeLeashed && !afterLeashed)
+        {
+            return ContractInteractActorAction.Unleash;
+        }
+
+        return ContractInteractActorAction.Generic;
+    }
+
+    private void StartSignPackets()
+    {
+        if (_signPacketBridge is not null)
+        {
+            return;
+        }
+
+        try
+        {
+            _signPacketBridge = new EndstoneSignPacketBridge(EndstoneSignPacketBridge.DefaultPath);
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogWarning(exception, "The sign packet bridge could not be loaded.");
+        }
+    }
+
+    private void OnPacketSend(NativeEvent native)
+    {
+        var bridge = _signPacketBridge;
+        if (bridge is null || native.AsPacketSend() is not { PacketId: OpenSignPacketId })
+        {
+            return;
+        }
+
+        try
+        {
+            var status = bridge.Open(native.Handle);
+            if (status != EndstoneSignPacketStatus.Ok && status != EndstoneSignPacketStatus.Ignored)
+            {
+                _logger?.LogWarning(
+                    "The sign open packet failed with status {Status}: {Detail}",
+                    status,
+                    bridge.LastError()
+                );
+            }
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogWarning(exception, "The sign open packet handler threw.");
+        }
+    }
+
+    private void OnPacketReceive(NativeEvent native)
+    {
+        var bridge = _signPacketBridge;
+        var bus = _bus;
+        if (
+            bridge is null
+            || bus is null
+            || native.AsPacketReceive() is not
+            {
+                Player: { } player,
+                PacketId: BlockActorDataPacketId,
+            }
+        )
+        {
+            return;
+        }
+
+        try
+        {
+            var status = bridge.ReadEdit(native.Handle, out var record);
+            if (status == EndstoneSignPacketStatus.Ignored)
+            {
+                return;
+            }
+
+            if (status != EndstoneSignPacketStatus.Ok || record is null)
+            {
+                _logger?.LogWarning(
+                    "The sign edit packet failed with status {Status}: {Detail}",
+                    status,
+                    bridge.LastError()
+                );
+                return;
+            }
+
+            var world = ReadPosition(player.AsActor()).World;
+            bus.Publish(
+                new ContractSignEdit(
+                    new EndstonePlayerView(player),
+                    world,
+                    record.X,
+                    record.Y,
+                    record.Z,
+                    record.IsFront ? ContractSignFace.Front : ContractSignFace.Back,
+                    record.Lines
+                )
+            );
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogWarning(exception, "The sign edit packet handler threw.");
         }
     }
 
