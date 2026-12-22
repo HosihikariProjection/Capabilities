@@ -10,14 +10,18 @@ using ContractBlockPlace = Hosihikari.Extension.Event.BlockPlaceEvent;
 using ContractBlockSnapshot = Hosihikari.Extension.Event.BlockSnapshot;
 using ContractChat = Hosihikari.Extension.Event.PlayerChatEvent;
 using ContractCommand = Hosihikari.Extension.Event.PlayerCommandEvent;
+using ContractDamage = Hosihikari.Extension.Event.EntityDamageEvent;
 using ContractDeath = Hosihikari.Extension.Event.EntityDeathEvent;
 using ContractDropItem = Hosihikari.Extension.Event.PlayerDropItemEvent;
+using ContractGameMode = Hosihikari.Extension.Event.GameMode;
+using ContractGameModeChange = Hosihikari.Extension.Event.PlayerGameModeChangeEvent;
 using ContractInteract = Hosihikari.Extension.Event.PlayerInteractEvent;
 using ContractInteractAction = Hosihikari.Extension.Event.PlayerInteractAction;
 using ContractInteractActor = Hosihikari.Extension.Event.PlayerInteractActorEvent;
 using ContractJoin = Hosihikari.Extension.Event.PlayerJoinEvent;
 using ContractLeave = Hosihikari.Extension.Event.PlayerLeaveEvent;
 using ContractPickupItem = Hosihikari.Extension.Event.PlayerPickupItemEvent;
+using ContractRespawn = Hosihikari.Extension.Event.PlayerRespawnEvent;
 using InteropPlugin = Hosihikari.Binding.Endstone.Interop.endstone.Plugin;
 using InteropPlayer = Hosihikari.Binding.Endstone.Interop.endstone.Player;
 using NativeEvent = Hosihikari.Binding.Endstone.Event;
@@ -51,6 +55,13 @@ namespace Hosihikari.Extension.Event.Endstone;
 /// <c>ActorRemoveEvent</c> are folded in as fallbacks, deduplicated per actor id. Death events
 /// are observation-only: the carrier exposes neither cancellation nor drops/experience, and the
 /// contract carries the attributed-then-direct killer entity plus the player death message.
+/// </para>
+/// <para>
+/// <c>ActorDamageEvent</c> also feeds <c>EntityDamageEvent</c> for every damaged living entity
+/// (a player when the carrier routes the actor as one); the writable damage and cancel write
+/// back to the native event before the death fallback runs. <c>PlayerRespawnEvent</c> and
+/// <c>PlayerGameModeChangeEvent</c> feed the matching observation/cancellable contracts; only
+/// the game mode change is cancellable.
 /// </para>
 /// </remarks>
 public sealed class EventPublisherComponent : ICarrierComponent
@@ -152,6 +163,22 @@ public sealed class EventPublisherComponent : ICarrierComponent
                     plugin,
                     "PlayerInteractActorEvent",
                     OnPlayerInteractActor,
+                    scope: scope
+                )
+            );
+            _subscriptions.Add(
+                EventBus.Register(
+                    plugin,
+                    "PlayerRespawnEvent",
+                    OnPlayerRespawn,
+                    scope: scope
+                )
+            );
+            _subscriptions.Add(
+                EventBus.Register(
+                    plugin,
+                    "PlayerGameModeChangeEvent",
+                    OnPlayerGameModeChange,
                     scope: scope
                 )
             );
@@ -521,6 +548,34 @@ public sealed class EventPublisherComponent : ICarrierComponent
         }
     }
 
+    private void OnPlayerRespawn(NativeEvent native)
+    {
+        if (native.AsPlayerRespawn() is not { Player: { } player })
+        {
+            return;
+        }
+
+        _bus?.Publish(new ContractRespawn(new EndstonePlayerView(player)));
+    }
+
+    private void OnPlayerGameModeChange(NativeEvent native)
+    {
+        if (native.AsPlayerGameModeChange() is not { Player: { } player } change)
+        {
+            return;
+        }
+
+        var contract = new ContractGameModeChange(
+            new EndstonePlayerView(player),
+            MapGameMode(change.NewGameMode)
+        );
+        _bus?.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            change.Cancel();
+        }
+    }
+
     private void OnActorDeath(NativeEvent native)
     {
         if (native.AsActorDeath() is not { Actor: { } actor } death)
@@ -540,12 +595,18 @@ public sealed class EventPublisherComponent : ICarrierComponent
         }
 
         var actor = mob.AsActor();
-        if (actor is null || IsPlayer(actor))
+        if (actor is null)
         {
             return;
         }
 
         var source = damage.DamageSource;
+        PublishDamage(actor, damage, source);
+        if (damage.IsCancelled || IsPlayer(actor))
+        {
+            return;
+        }
+
         var damageType = source?.Type ?? string.Empty;
         var id = actor.Id;
         if (_lastDamageTypes.Count >= 1024)
@@ -563,6 +624,51 @@ public sealed class EventPublisherComponent : ICarrierComponent
         // that are not player kills; fatal ActorDamageEvent carries the same actor and source.
         PublishMobDeath(actor, source, damageType);
     }
+
+    private void PublishDamage(Actor actor, ActorDamageEvent damage, DamageSource? source)
+    {
+        var player = IsPlayer(actor) ? actor.AsPlayer(_scope) : null;
+        var attribution = ReadDeathAttribution(source);
+        var (world, x, y, z) = ReadPosition(actor);
+        var damageValue = damage.Damage;
+        var contract = new ContractDamage(
+            actor.Type,
+            player is null ? null : new EndstonePlayerView(player),
+            attribution.Killer,
+            source?.Type ?? string.Empty,
+            damageValue,
+            world,
+            x,
+            y,
+            z,
+            attribution.KillerEntityType,
+            attribution.KillerEntityId
+        );
+        _bus?.Publish(contract);
+        if (contract.Damage != damageValue)
+        {
+            damage.Damage = contract.Damage;
+        }
+
+        if (contract.IsCancelled)
+        {
+            damage.Cancel();
+        }
+    }
+
+    internal static ContractGameMode MapGameMode(Hosihikari.Binding.Endstone.GameMode mode) =>
+        mode switch
+        {
+            Hosihikari.Binding.Endstone.GameMode.Survival => ContractGameMode.Survival,
+            Hosihikari.Binding.Endstone.GameMode.Creative => ContractGameMode.Creative,
+            Hosihikari.Binding.Endstone.GameMode.Adventure => ContractGameMode.Adventure,
+            Hosihikari.Binding.Endstone.GameMode.Spectator => ContractGameMode.Spectator,
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(mode),
+                mode,
+                "Unknown game mode."
+            ),
+        };
 
     private void OnActorRemove(NativeEvent native)
     {

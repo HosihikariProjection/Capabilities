@@ -400,6 +400,133 @@ Check(
     )
 );
 
+// Combat and player-state contracts: entity damage, respawn and game-mode change.
+Check(
+    "game mode mirrors the native values",
+    (int)GameMode.Survival == 0
+        && (int)GameMode.Creative == 1
+        && (int)GameMode.Adventure == 2
+        && (int)GameMode.Spectator == 3
+);
+var mobDamage = new EntityDamageEvent(
+    "minecraft:zombie",
+    null,
+    null,
+    "fire",
+    2.5f,
+    "Overworld",
+    1,
+    2,
+    3
+);
+Check("mob damage keeps its entity type", mobDamage.EntityType == "minecraft:zombie");
+Check("mob damage has no damaged player", mobDamage.Player is null);
+Check("mob damage has no attacker when none is named", mobDamage.Attacker is null);
+Check("mob damage keeps its damage type", mobDamage.DamageType == "fire");
+Check("mob damage keeps its amount", mobDamage.Damage == 2.5f);
+Check("mob damage keeps its world", mobDamage.World == "Overworld");
+Check("mob damage keeps its coordinates", mobDamage is { X: 1, Y: 2, Z: 3 });
+Check(
+    "damage defaults the attacker entity fields",
+    mobDamage.AttackerEntityType == string.Empty && mobDamage.AttackerEntityId == 0
+);
+Check("damage starts uncancelled", !mobDamage.IsCancelled);
+mobDamage.Damage = 4.0f;
+Check("damage amount is writable", mobDamage.Damage == 4.0f);
+mobDamage.Cancel();
+Check("damage cancels", mobDamage.IsCancelled);
+var damagedPlayer = new FakePlayer();
+var attacker = new FakePlayer();
+var playerDamage = new EntityDamageEvent(
+    "minecraft:player",
+    damagedPlayer,
+    attacker,
+    "entity_attack",
+    6.0f,
+    "Nether",
+    4,
+    5,
+    6,
+    "minecraft:arrow",
+    99
+);
+Check("player damage keeps its damaged player", ReferenceEquals(playerDamage.Player, damagedPlayer));
+Check("player damage keeps its attacker", ReferenceEquals(playerDamage.Attacker, attacker));
+Check(
+    "player damage keeps its attacker entity attribution",
+    playerDamage.AttackerEntityType == "minecraft:arrow"
+        && playerDamage.AttackerEntityId == 99
+);
+var nullAttackerDamage = new EntityDamageEvent(
+    "minecraft:zombie",
+    null,
+    null,
+    "fall",
+    1.0f,
+    "Overworld",
+    0,
+    0,
+    0,
+    null!
+);
+Check(
+    "damage normalizes a null attacker entity type",
+    nullAttackerDamage.AttackerEntityType == string.Empty
+);
+Check(
+    "damage rejects a null entity type",
+    Throws<ArgumentNullException>(() =>
+        new EntityDamageEvent(null!, null, null, "fall", 1.0f, "w", 0, 0, 0)
+    )
+);
+Check(
+    "damage rejects a null damage type",
+    Throws<ArgumentNullException>(() =>
+        new EntityDamageEvent("minecraft:zombie", null, null, null!, 1.0f, "w", 0, 0, 0)
+    )
+);
+Check(
+    "damage rejects a null world",
+    Throws<ArgumentNullException>(() =>
+        new EntityDamageEvent("minecraft:zombie", null, null, "fall", 1.0f, null!, 0, 0, 0)
+    )
+);
+
+var respawn = new PlayerRespawnEvent(new FakePlayer());
+Check("respawn keeps its player", respawn.Player.Name == "Steve");
+Check(
+    "respawn is not cancellable",
+    respawn is ExtensionEvent
+        && !typeof(CancellableExtensionEvent).IsAssignableFrom(typeof(PlayerRespawnEvent))
+);
+Check(
+    "respawn rejects a null player",
+    Throws<ArgumentNullException>(() => new PlayerRespawnEvent(null!))
+);
+var gameModeChange = new PlayerGameModeChangeEvent(new FakePlayer(), GameMode.Creative);
+Check("game mode change keeps its player", gameModeChange.Player.Name == "Steve");
+Check("game mode change keeps its target mode", gameModeChange.NewGameMode == GameMode.Creative);
+Check("game mode change starts uncancelled", !gameModeChange.IsCancelled);
+gameModeChange.Cancel();
+Check("game mode change cancels", gameModeChange.IsCancelled);
+Check(
+    "game mode change rejects a null player",
+    Throws<ArgumentNullException>(() =>
+        new PlayerGameModeChangeEvent(null!, GameMode.Adventure)
+    )
+);
+Check(
+    "Endstone game mode maps onto the contract enum",
+    EndstoneEventPublisher.MapGameMode(Hosihikari.Binding.Endstone.GameMode.Survival)
+        == GameMode.Survival
+        && EndstoneEventPublisher.MapGameMode(Hosihikari.Binding.Endstone.GameMode.Creative)
+            == GameMode.Creative
+        && EndstoneEventPublisher.MapGameMode(Hosihikari.Binding.Endstone.GameMode.Adventure)
+            == GameMode.Adventure
+        && EndstoneEventPublisher.MapGameMode(Hosihikari.Binding.Endstone.GameMode.Spectator)
+            == GameMode.Spectator
+);
+
 // Container transactions are read-only observations, one event per changed stack.
 var containerAdded = new ContainerTransactionEvent(
     new FakePlayer(),
