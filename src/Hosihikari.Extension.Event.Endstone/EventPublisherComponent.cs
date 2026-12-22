@@ -634,55 +634,73 @@ public sealed class EventPublisherComponent : ICarrierComponent
             return;
         }
 
+        void PublishAfter()
+        {
+            try
+            {
+                bool afterSheared;
+                bool afterLeashed;
+                try
+                {
+                    afterSheared = actor.IsSheared;
+                    afterLeashed = actor.IsLeashed;
+                }
+                catch (Exception exception)
+                {
+                    _logger?.LogWarning(
+                        exception,
+                        "The actor state after an interaction could not be read."
+                    );
+                    return;
+                }
+
+                var action = MapInteractActorAction(
+                    beforeSheared,
+                    beforeLeashed,
+                    afterSheared,
+                    afterLeashed
+                );
+                bus.Publish(
+                    new ContractInteractActorAfter(
+                        new EndstonePlayerView(player),
+                        actorType,
+                        actorId,
+                        actorRuntimeId,
+                        world,
+                        x,
+                        y,
+                        z,
+                        action,
+                        hasItem,
+                        itemType,
+                        afterSheared,
+                        afterLeashed
+                    )
+                );
+            }
+            catch (Exception exception)
+            {
+                _logger?.LogWarning(exception, "The after-interaction callback threw.");
+            }
+        }
+
         try
         {
+            // Endstone runs scheduler tasks in mainThreadHeartbeat before Level::tick, and a task
+            // posted while that heartbeat drains runs on the next heartbeat. Posting twice puts
+            // the state read after the tick that applies the interaction's sheared/leashed flags.
             executor.Post(() =>
             {
                 try
                 {
-                    bool afterSheared;
-                    bool afterLeashed;
-                    try
-                    {
-                        afterSheared = actor.IsSheared;
-                        afterLeashed = actor.IsLeashed;
-                    }
-                    catch (Exception exception)
-                    {
-                        _logger?.LogWarning(
-                            exception,
-                            "The actor state after an interaction could not be read."
-                        );
-                        return;
-                    }
-
-                    var action = MapInteractActorAction(
-                        beforeSheared,
-                        beforeLeashed,
-                        afterSheared,
-                        afterLeashed
-                    );
-                    bus.Publish(
-                        new ContractInteractActorAfter(
-                            new EndstonePlayerView(player),
-                            actorType,
-                            actorId,
-                            actorRuntimeId,
-                            world,
-                            x,
-                            y,
-                            z,
-                            action,
-                            hasItem,
-                            itemType,
-                            afterSheared,
-                            afterLeashed
-                        )
-                    );
+                    executor.Post(PublishAfter);
                 }
                 catch (Exception exception)
                 {
-                    _logger?.LogWarning(exception, "The after-interaction callback threw.");
+                    _logger?.LogWarning(
+                        exception,
+                        "The after-interaction task could not be scheduled."
+                    );
                 }
             });
         }
