@@ -18,7 +18,7 @@ jobs:
         with:
           repository: HosihikariProjection/BindingIdiomatic
           path: Binding.Idiomatic
-          ref: 24dfa4f4572af2d1d2ee318f19deb8dc4a9d70c6
+          ref: 330ac22c7cf70c58a6a54b73afa6a7e30d5b918f
 
       - name: ABI contract
         uses: actions/checkout@v4
@@ -47,7 +47,7 @@ jobs:
         with:
           repository: HosihikariProjection/BedrockBinding
           path: Binding.Bedrock
-          ref: 569696efc09e4cc57ca9fbf9159ba1ada1dea316
+          ref: b725e4d2d6ed3c8283fcf38e53d52168f75869cd
 
       - name: Plugin Abstractions
         uses: actions/checkout@v4

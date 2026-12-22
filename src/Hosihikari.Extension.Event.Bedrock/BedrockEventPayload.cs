@@ -60,6 +60,43 @@ internal static class BedrockEventPayload
         }
     }
 
+    /// <summary>Parses the shim's death message parameter JSON array of strings.</summary>
+    internal static bool TryParseStringArray(string? json, out IReadOnlyList<string> values)
+    {
+        values = Array.Empty<string>();
+        if (string.IsNullOrEmpty(json) || json == "[]")
+        {
+            return true;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                return false;
+            }
+
+            var parsed = new List<string>();
+            foreach (var item in document.RootElement.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.String)
+                {
+                    return false;
+                }
+
+                parsed.Add(item.GetString() ?? string.Empty);
+            }
+
+            values = parsed;
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Maps the native interaction action value onto the contract enum.</summary>
     internal static bool TryMapInteractAction(int value, out ContractInteractAction action)
     {

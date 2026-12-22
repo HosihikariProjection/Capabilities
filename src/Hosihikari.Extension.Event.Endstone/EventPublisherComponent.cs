@@ -46,7 +46,9 @@ namespace Hosihikari.Extension.Event.Endstone;
 /// <para>
 /// On Endstone 0.11.16 the native <c>ActorDeathEvent</c> is driven by <c>ActorKilledEvent</c>,
 /// which misses non-player kills; fatal <c>ActorDamageEvent</c> and dead-actor
-/// <c>ActorRemoveEvent</c> are folded in as fallbacks, deduplicated per actor id.
+/// <c>ActorRemoveEvent</c> are folded in as fallbacks, deduplicated per actor id. Death events
+/// are observation-only: the carrier exposes neither cancellation nor drops/experience, and the
+/// contract carries the attributed-then-direct killer entity plus the player death message.
 /// </para>
 /// </remarks>
 public sealed class EventPublisherComponent : ICarrierComponent
@@ -528,10 +530,21 @@ public sealed class EventPublisherComponent : ICarrierComponent
             _reportedDeaths.Remove(_reportedDeathOrder.Dequeue());
         }
 
-        var killer = KillerView(source);
+        var attribution = ReadDeathAttribution(source);
         var (world, x, y, z) = ReadPosition(actor);
         _bus?.Publish(
-            new ContractDeath(actor.Type, null, killer, damageType, world, x, y, z)
+            new ContractDeath(
+                actor.Type,
+                null,
+                attribution.Killer,
+                damageType,
+                world,
+                x,
+                y,
+                z,
+                attribution.KillerEntityType,
+                attribution.KillerEntityId
+            )
         );
     }
 
@@ -547,17 +560,22 @@ public sealed class EventPublisherComponent : ICarrierComponent
 
         var source = death.DamageSource;
         var actor = player.AsActor();
+        var attribution = ReadDeathAttribution(source);
         var (world, x, y, z) = ReadPosition(actor);
         _bus?.Publish(
             new ContractDeath(
                 actor?.Type ?? "minecraft:player",
                 new EndstonePlayerView(player),
-                KillerView(source),
+                attribution.Killer,
                 source?.Type ?? string.Empty,
                 world,
                 x,
                 y,
-                z
+                z,
+                attribution.KillerEntityType,
+                attribution.KillerEntityId,
+                death.DeathMessage ?? string.Empty,
+                death.DeathMessageParameters
             )
         );
     }
@@ -621,10 +639,22 @@ public sealed class EventPublisherComponent : ICarrierComponent
         }
     }
 
-    private EndstonePlayerView? KillerView(DamageSource? source) =>
-        (source?.Actor ?? source?.DamagingActor)?.AsPlayer(_scope) is { } killer
-            ? new EndstonePlayerView(killer)
-            : null;
+    private (EndstonePlayerView? Killer, string KillerEntityType, long KillerEntityId) ReadDeathAttribution(
+        DamageSource? source
+    )
+    {
+        // Prefer the attributed actor (a projectile's shooter) and fall back to the direct
+        // damaging actor, matching the DamageSource.Actor / DamagingActor contract.
+        var actor = source?.Actor ?? source?.DamagingActor;
+        if (actor is null)
+        {
+            return (null, string.Empty, 0);
+        }
+
+        var killer =
+            actor.AsPlayer(_scope) is { } player ? new EndstonePlayerView(player) : null;
+        return (killer, actor.Type, actor.Id);
+    }
 
     private static (string World, int X, int Y, int Z) ReadPosition(Actor? actor)
     {

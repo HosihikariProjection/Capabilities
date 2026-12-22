@@ -26,6 +26,11 @@ namespace Hosihikari.Extension.Event.Bedrock;
 /// Version 4 appends the block-place replaced and against block snapshots after the version 3
 /// record. A version 3 shim is still accepted; the place event carries no adjacent snapshots.
 /// </para>
+/// <para>
+/// Version 5 appends the death event's killer entity attribution and the player death message
+/// with its JSON parameter array after the version 4 record. A version 4 shim is still accepted;
+/// the death event carries no killer entity type/id and no death message.
+/// </para>
 /// </remarks>
 internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
 {
@@ -36,11 +41,12 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
     private const string DetachExport = "hosihikari_bedrock_event_detach";
     private const string LastErrorExport = "hosihikari_bedrock_event_last_error";
 
-    private const uint EventVersion = 4;
+    private const uint EventVersion = 5;
     private const uint Version1Size = 96;
     private const uint Version2Size = 280;
     private const uint Version3Size = 304;
     private const uint Version4Size = 392;
+    private const uint Version5Size = 448;
 
     private readonly nint _library;
     private readonly Action<string> _log;
@@ -185,6 +191,12 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                 return;
             }
 
+            var hasDeathPayload = native->Version >= 5;
+            if (hasDeathPayload && native->Size < Version5Size)
+            {
+                return;
+            }
+
             var sink = _sink;
             if (sink is null)
             {
@@ -236,6 +248,10 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
             var againstZ = 0;
             var againstBlockType = string.Empty;
             var againstBlockStates = string.Empty;
+            var killerEntityId = 0L;
+            var killerEntityType = string.Empty;
+            var deathMessage = string.Empty;
+            var deathMessageParameters = string.Empty;
             if (hasAppended)
             {
                 switch (kind)
@@ -310,6 +326,14 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                         isPlayer = native->IsPlayer != 0;
                         entityType = Decode(native->EntityType);
                         damageType = Decode(native->DamageType);
+                        if (hasDeathPayload)
+                        {
+                            killerEntityId = native->KillerEntityId;
+                            killerEntityType = Decode(native->KillerEntityType);
+                            deathMessage = Decode(native->DeathMessage);
+                            deathMessageParameters = Decode(native->DeathMessageParameters);
+                        }
+
                         break;
                     case BedrockEventKind.PlayerDropItem:
                     case BedrockEventKind.PlayerPickupItem:
@@ -352,6 +376,10 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                 IsPlayer = isPlayer,
                 EntityType = entityType,
                 DamageType = damageType,
+                KillerEntityId = killerEntityId,
+                KillerEntityType = killerEntityType,
+                DeathMessage = deathMessage,
+                DeathMessageParameters = deathMessageParameters,
                 Command = command,
                 ReplacedX = replacedX,
                 ReplacedY = replacedY,
@@ -497,4 +525,10 @@ internal struct NativeEvent
     public int AgainstZ;
     public NativeStringView AgainstBlockType;
     public NativeStringView AgainstBlockStates;
+
+    // Version 5 additions, in declaration order at the tail of the version 4 record.
+    public long KillerEntityId;
+    public NativeStringView KillerEntityType;
+    public NativeStringView DeathMessage;
+    public NativeStringView DeathMessageParameters;
 }

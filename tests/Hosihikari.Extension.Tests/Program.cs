@@ -173,6 +173,60 @@ Check(
     "mob death keeps its coordinates",
     mobDeath.X == 1 && mobDeath.Y == 2 && mobDeath.Z == 3
 );
+Check(
+    "death defaults the new payload fields",
+    mobDeath.KillerEntityType == string.Empty
+        && mobDeath.KillerEntityId == 0
+        && mobDeath.DeathMessage == string.Empty
+        && mobDeath.DeathMessageParameters.Count == 0
+);
+var deathMessageParameters = new List<string> { "Alex", "minecraft:zombie" };
+var attributedDeath = new EntityDeathEvent(
+    "minecraft:player",
+    null,
+    new FakePlayer(),
+    "entity_attack",
+    "Overworld",
+    4,
+    5,
+    6,
+    "minecraft:zombie",
+    4242,
+    "death.attack.mob",
+    deathMessageParameters
+);
+deathMessageParameters[0] = "changed";
+Check(
+    "death keeps its killer entity attribution",
+    attributedDeath.KillerEntityType == "minecraft:zombie"
+        && attributedDeath.KillerEntityId == 4242
+);
+Check(
+    "death keeps its death message and copies the parameters",
+    attributedDeath.DeathMessage == "death.attack.mob"
+        && attributedDeath.DeathMessageParameters is ["Alex", "minecraft:zombie"]
+);
+var nullPayloadDeath = new EntityDeathEvent(
+    "minecraft:zombie",
+    null,
+    null,
+    "fall",
+    "Overworld",
+    0,
+    0,
+    0,
+    null!,
+    -7,
+    null!,
+    null
+);
+Check(
+    "death normalizes null payload strings",
+    nullPayloadDeath.KillerEntityType == string.Empty
+        && nullPayloadDeath.KillerEntityId == -7
+        && nullPayloadDeath.DeathMessage == string.Empty
+        && nullPayloadDeath.DeathMessageParameters.Count == 0
+);
 var deadPlayer = new FakePlayer();
 var playerDeath = new EntityDeathEvent(
     "minecraft:player",
@@ -2131,8 +2185,8 @@ Check(
         );
     }
 
-    // Version 4 record layout and payload helpers.
-    Check("the Bedrock event record is 392 bytes", Marshal.SizeOf<NativeEvent>() == 392);
+    // Version 5 record layout and payload helpers.
+    Check("the Bedrock event record is 448 bytes", Marshal.SizeOf<NativeEvent>() == 448);
     Check(
         "the Bedrock event v2 fields start at offset 96",
         Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.Killer)).ToInt32() == 96
@@ -2171,6 +2225,14 @@ Check(
             && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.AgainstBlockStates)).ToInt32() == 376
     );
     Check(
+        "the Bedrock event v5 fields start at offset 392",
+        Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.KillerEntityId)).ToInt32() == 392
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.KillerEntityType)).ToInt32() == 400
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.DeathMessage)).ToInt32() == 416
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.DeathMessageParameters)).ToInt32()
+                == 432
+    );
+    Check(
         "Bedrock block states parse bool/string/int values",
         BedrockEventPayload.TryParseBlockStates(
             "{\"facing\":\"north\",\"lit\":true,\"age\":3}",
@@ -2191,6 +2253,18 @@ Check(
         !BedrockEventPayload.TryParseBlockStates("[1]", out _)
             && !BedrockEventPayload.TryParseBlockStates("{\"a\":1.5}", out _)
             && !BedrockEventPayload.TryParseBlockStates("not json", out _)
+    );
+    Check(
+        "Bedrock death message parameters parse as a string array",
+        BedrockEventPayload.TryParseStringArray("[\"Alex\",\"Zombie\"]", out var parsedMessageParams)
+            && parsedMessageParams is ["Alex", "Zombie"]
+            && BedrockEventPayload.TryParseStringArray("[]", out var emptyMessageParams)
+            && emptyMessageParams.Count == 0
+            && BedrockEventPayload.TryParseStringArray(string.Empty, out var missingMessageParams)
+            && missingMessageParams.Count == 0
+            && !BedrockEventPayload.TryParseStringArray("{\"a\":1}", out _)
+            && !BedrockEventPayload.TryParseStringArray("[1]", out _)
+            && !BedrockEventPayload.TryParseStringArray("not json", out _)
     );
     Check(
         "Bedrock interact actions map one to one",
@@ -2607,6 +2681,10 @@ Check(
             Killer = 0x6000,
             KillerName = "Steve",
             KillerXuid = "42",
+            KillerEntityId = 9001,
+            KillerEntityType = "minecraft:player",
+            DeathMessage = "death.attack.mob",
+            DeathMessageParameters = "[\"Alex\",\"Steve\"]",
         }
     );
     var playerDeathPublished = eventBus.Published.OfType<EntityDeathEvent>().Last();
@@ -2623,6 +2701,13 @@ Check(
             && playerDeathPublished.World == "Overworld"
             && playerDeathPublished is { X: 7, Y: 65, Z: 8 }
     );
+    Check(
+        "a player death publishes the killer entity and death message",
+        playerDeathPublished.KillerEntityType == "minecraft:player"
+            && playerDeathPublished.KillerEntityId == 9001
+            && playerDeathPublished.DeathMessage == "death.attack.mob"
+            && playerDeathPublished.DeathMessageParameters is ["Alex", "Steve"]
+    );
     eventBridge.Emit(
         new BedrockEvent
         {
@@ -2634,6 +2719,10 @@ Check(
             IsPlayer = false,
             EntityType = "minecraft:zombie",
             DamageType = "fire",
+            KillerEntityId = 777,
+            KillerEntityType = "minecraft:zombie",
+            DeathMessage = "death.attack.mob",
+            DeathMessageParameters = "[\"Zombie\"]",
         }
     );
     var mobDeathPublished = eventBus.Published.OfType<EntityDeathEvent>().Last();
@@ -2645,6 +2734,38 @@ Check(
             && mobDeathPublished.DamageType == "fire"
             && mobDeathPublished.World == "Nether"
             && mobDeathPublished is { X: 1, Y: 2, Z: 3 }
+    );
+    Check(
+        "a mob death publishes the non-player killer entity without a death message",
+        mobDeathPublished.KillerEntityType == "minecraft:zombie"
+            && mobDeathPublished.KillerEntityId == 777
+            && mobDeathPublished.DeathMessage == string.Empty
+            && mobDeathPublished.DeathMessageParameters.Count == 0
+    );
+    eventBridge.Emit(
+        new BedrockEvent
+        {
+            Kind = BedrockEventKind.EntityDeath,
+            World = "Overworld",
+            IsPlayer = true,
+            EntityType = "minecraft:player",
+            DamageType = "entity_attack",
+            KillerEntityType = "minecraft:zombie",
+            KillerEntityId = 12,
+            DeathMessage = "death.attack.mob",
+            DeathMessageParameters = "not json",
+        }
+    );
+    var malformedDeath = eventBus.Published.OfType<EntityDeathEvent>().Last();
+    Check(
+        "a malformed death message parameter payload falls back to empty",
+        malformedDeath.DeathMessage == "death.attack.mob"
+            && malformedDeath.KillerEntityType == "minecraft:zombie"
+            && malformedDeath.KillerEntityId == 12
+            && malformedDeath.DeathMessageParameters.Count == 0
+            && eventLogs.Any(line =>
+                line.Contains("death message parameter", StringComparison.Ordinal)
+            )
     );
 
     // Drop and pickup events: publish and cancel write-back.
@@ -2831,6 +2952,52 @@ Check(
     Check(
         "LL damage cause keeps unknown values empty",
         LeviLaminaEventMapping.DamageTypeName(99) == string.Empty
+    );
+    Check(
+        "LL actor types map to canonical entity identifiers",
+        LeviLaminaEventMapping.ActorTypeName(319) == "minecraft:player"
+            && LeviLaminaEventMapping.ActorTypeName(199456) == "minecraft:zombie"
+            && LeviLaminaEventMapping.ActorTypeName(2858) == "minecraft:magma_cube"
+            && LeviLaminaEventMapping.ActorTypeName(12582992) == "minecraft:arrow"
+            && LeviLaminaEventMapping.ActorTypeName(4194445)
+                == "minecraft:breeze_wind_charge_projectile"
+    );
+    var abstractActorTypes = new HashSet<int>
+    {
+        1, // Undefined
+        255, // TypeMask
+        256, // Mob
+        768, // PathfinderMob
+        2816, // Monster
+        4864, // Animal
+        21248, // TamableAnimal
+        8960, // WaterAnimal
+        33024, // Ambient
+        65792, // Undead
+        68352, // UndeadMonster
+        199424, // ZombieMonster
+        264960, // Arthropod
+        1116928, // SkeletonMonster
+        2118400, // EquineAnimal
+        4194304, // Projectile
+        8388608, // AbstractArrow
+        16777984, // VillagerBase
+    };
+    var unmappedActorTypes = 0;
+    foreach (var actorType in Enum.GetValues<Hosihikari.Binding.LeviLamina.Interop.ActorType>())
+    {
+        var mapped = LeviLaminaEventMapping.ActorTypeName((int)actorType);
+        if (abstractActorTypes.Contains((int)actorType) ? mapped.Length != 0 : mapped.Length == 0)
+        {
+            unmappedActorTypes++;
+        }
+    }
+
+    Check("LL maps every concrete actor type", unmappedActorTypes == 0);
+    Check(
+        "LL actor type keeps category and unknown values empty",
+        LeviLaminaEventMapping.ActorTypeName(256) == string.Empty
+            && LeviLaminaEventMapping.ActorTypeName(999999) == string.Empty
     );
 }
 
