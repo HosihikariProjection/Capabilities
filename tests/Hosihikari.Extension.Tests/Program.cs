@@ -341,6 +341,46 @@ Check(
     )
 );
 
+var interactActor = new PlayerInteractActorEvent(
+    new FakePlayer(),
+    "minecraft:zombie",
+    4242,
+    9876543210UL,
+    "minecraft:overworld",
+    10,
+    64,
+    -3
+);
+Check("interact actor keeps its player", interactActor.Player.Name == "Steve");
+Check("interact actor keeps its type", interactActor.ActorType == "minecraft:zombie");
+Check("interact actor keeps its ids", interactActor.ActorId == 4242 && interactActor.ActorRuntimeId == 9876543210UL);
+Check("interact actor keeps its world", interactActor.World == "minecraft:overworld");
+Check(
+    "interact actor keeps its coordinates",
+    interactActor.X == 10 && interactActor.Y == 64 && interactActor.Z == -3
+);
+Check("interact actor starts uncancelled", !interactActor.IsCancelled);
+interactActor.Cancel();
+Check("interact actor cancels", interactActor.IsCancelled);
+Check(
+    "interact actor rejects a null player",
+    Throws<ArgumentNullException>(() =>
+        new PlayerInteractActorEvent(null!, "t", 1, 2, "w", 0, 0, 0)
+    )
+);
+Check(
+    "interact actor rejects a null actor type",
+    Throws<ArgumentNullException>(() =>
+        new PlayerInteractActorEvent(new FakePlayer(), null!, 1, 2, "w", 0, 0, 0)
+    )
+);
+Check(
+    "interact actor rejects a null world",
+    Throws<ArgumentNullException>(() =>
+        new PlayerInteractActorEvent(new FakePlayer(), "t", 1, 2, null!, 0, 0, 0)
+    )
+);
+
 // Container transactions are read-only observations, one event per changed stack.
 var containerAdded = new ContainerTransactionEvent(
     new FakePlayer(),
