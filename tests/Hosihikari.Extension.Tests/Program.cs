@@ -132,6 +132,25 @@ Check(
     "chat rejects a null initial message",
     Throws<ArgumentNullException>(() => new PlayerChatEvent(new FakePlayer(), null!))
 );
+var chatRecipients = new List<IPlayerView> { new FakePlayer(), new MinimalPlayerView() };
+var richChat = new PlayerChatEvent(new FakePlayer(), "hello", "<{0}> {1}", chatRecipients);
+Check("chat keeps its format", richChat.Format == "<{0}> {1}");
+richChat.Format = "[{0}] {1}";
+Check("chat format is writable", richChat.Format == "[{0}] {1}");
+Check("chat rejects a null format", Throws<ArgumentNullException>(() => richChat.Format = null!));
+Check(
+    "chat copies recipients",
+    richChat.Recipients.Count == 2 && richChat.Recipients[1].Name == "Alex"
+);
+chatRecipients.Clear();
+Check("chat recipient copy is independent", richChat.Recipients.Count == 2);
+var bareChat = new PlayerChatEvent(new FakePlayer(), "m");
+Check(
+    "chat defaults format and recipients empty",
+    bareChat.Format == string.Empty && bareChat.Recipients.Count == 0
+);
+var nullFormatChat = new PlayerChatEvent(new FakePlayer(), "m", null, null);
+Check("chat normalizes a null format", nullFormatChat.Format == string.Empty);
 
 var commandEvent = new PlayerCommandEvent(new FakePlayer(), "co lookup Steve");
 Check("command keeps its command", commandEvent.Command == "co lookup Steve");
