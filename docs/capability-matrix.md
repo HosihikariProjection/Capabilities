@@ -262,7 +262,10 @@ stand death; `ActorRemoveEvent` also serves as a `minecraft:armor_stand` fallbac
 the mob view or its health (armor stands extend `Mob` in Bedrock, and `/kill` removes one whose
 health is not zero), so `/kill` and punch destruction publish a death event with that equipment
 snapshot while ordinary mobs still need zero health and items or other non-mob removals stay
-skipped. Armor-stand deaths carry
+skipped. Bedrock clears armor-stand equipment before `ActorRemovedEvent` reaches Endstone, so
+the publisher caches the last read of each stand before removal (interactions, equipment-change
+diffs, damage, and a live level scan before every player or console command) and falls back to
+that cache when the removal-time read is empty. Armor-stand deaths carry
 no native damage source, so `DamageType` stays empty and `Killer` null unless a fatal damage event
 was seen. Neither native
 death event is cancellable and neither exposes drops or experience (the native headers carry

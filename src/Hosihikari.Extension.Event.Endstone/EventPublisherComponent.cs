@@ -28,6 +28,7 @@ using ContractPickupItem = Hosihikari.Extension.Event.PlayerPickupItemEvent;
 using ContractRespawn = Hosihikari.Extension.Event.PlayerRespawnEvent;
 using ContractSignEdit = Hosihikari.Extension.Event.PlayerSignEditEvent;
 using ContractSignFace = Hosihikari.Extension.Event.SignFace;
+using InteropActor = Hosihikari.Binding.Endstone.Interop.endstone.Actor;
 using InteropPlugin = Hosihikari.Binding.Endstone.Interop.endstone.Plugin;
 using InteropPlayer = Hosihikari.Binding.Endstone.Interop.endstone.Player;
 using NativeEvent = Hosihikari.Binding.Endstone.Event;
@@ -96,6 +97,7 @@ public sealed class EventPublisherComponent : ICarrierComponent
     private readonly HashSet<long> _reportedDeaths = [];
     private readonly Queue<long> _reportedDeathOrder = new();
     private readonly Dictionary<long, string> _lastDamageTypes = [];
+    private readonly Dictionary<long, EndstoneItemStackSnapshot[]> _armorStandEquipment = [];
     private readonly Lock _pendingGate = new();
     private readonly Dictionary<ItemFrameKey, ItemFramePending> _itemFramePending = [];
     private readonly Dictionary<ArmorStandKey, EndstoneItemStackSnapshot[]> _armorStandPending = [];
@@ -162,6 +164,7 @@ public sealed class EventPublisherComponent : ICarrierComponent
         _reportedDeaths.Clear();
         _reportedDeathOrder.Clear();
         _lastDamageTypes.Clear();
+        _armorStandEquipment.Clear();
         _bus = null;
         _scope = null;
         _plugin = null;
@@ -187,6 +190,9 @@ public sealed class EventPublisherComponent : ICarrierComponent
             _subscriptions.Add(EventBus.Register(plugin, "PlayerChatEvent", OnChat, scope: scope));
             _subscriptions.Add(
                 EventBus.Register(plugin, "PlayerCommandEvent", OnCommand, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "ServerCommandEvent", OnServerCommand, scope: scope)
             );
             _subscriptions.Add(
                 EventBus.Register(plugin, "BlockBreakEvent", OnBlockBreak, scope: scope)
@@ -462,6 +468,7 @@ public sealed class EventPublisherComponent : ICarrierComponent
 
     private void OnCommand(NativeEvent native)
     {
+        SnapshotArmorStands();
         if (native.AsPlayerCommand() is not { Player: { } player } command)
         {
             return;
@@ -478,6 +485,11 @@ public sealed class EventPublisherComponent : ICarrierComponent
         {
             command.Cancel();
         }
+    }
+
+    private void OnServerCommand(NativeEvent native)
+    {
+        SnapshotArmorStands();
     }
 
     private void OnBlockBreak(NativeEvent native)
@@ -695,13 +707,14 @@ public sealed class EventPublisherComponent : ICarrierComponent
             try
             {
                 var key = new ArmorStandKey(player.Handle, actorId);
-                if (
-                    service.TryReadArmorStand(actor.Handle, out var slots)
-                    && TryAddPending(_armorStandPending, key, slots)
-                )
+                if (service.TryReadArmorStand(actor.Handle, out var slots))
                 {
-                    armorStandKey = key;
-                    armorStandBefore = slots;
+                    RememberArmorStandSlots(actorId, slots);
+                    if (TryAddPending(_armorStandPending, key, slots))
+                    {
+                        armorStandKey = key;
+                        armorStandBefore = slots;
+                    }
                 }
             }
             catch (Exception exception)
@@ -894,6 +907,7 @@ public sealed class EventPublisherComponent : ICarrierComponent
                 return;
             }
 
+            RememberArmorStandSlots(actorId, after);
             service.PublishArmorStandChanges(
                 new EndstonePlayerView(player),
                 world,
@@ -1365,6 +1379,11 @@ public sealed class EventPublisherComponent : ICarrierComponent
         }
 
         var source = damage.DamageSource;
+        if (actor.Type == ArmorStandActorType)
+        {
+            RememberArmorStandEquipment(actor);
+        }
+
         PublishDamage(actor, damage, source);
         if (damage.IsCancelled || IsPlayer(actor))
         {
@@ -1465,6 +1484,10 @@ public sealed class EventPublisherComponent : ICarrierComponent
         }
 
         PublishMobDeath(actor, null, damageType ?? string.Empty);
+        if (isArmorStand)
+        {
+            _armorStandEquipment.Remove(id);
+        }
     }
 
     private void PublishMobDeath(Actor actor, DamageSource? source, string damageType)
@@ -1520,12 +1543,28 @@ public sealed class EventPublisherComponent : ICarrierComponent
 
         try
         {
-            if (!service.TryReadArmorStand(actor.Handle, out var slots))
+            var cached = _armorStandEquipment.TryGetValue(actor.Id, out var remembered)
+                ? remembered
+                : null;
+            if (service.TryReadArmorStand(actor.Handle, out var slots))
             {
-                return Array.Empty<ContractEquipmentSnapshot>();
+                var live = EndstoneEntityContainerService.BuildEquipmentSnapshot(slots);
+                if (live.Count > 0)
+                {
+                    RememberArmorStandSlots(actor.Id, slots);
+                    return live;
+                }
+
+                // Bedrock clears armor-stand equipment before ActorRemovedEvent reaches Endstone,
+                // so fall back to the last snapshot taken before removal.
+                return cached is null
+                    ? live
+                    : EndstoneEntityContainerService.BuildEquipmentSnapshot(cached);
             }
 
-            return EndstoneEntityContainerService.BuildEquipmentSnapshot(slots);
+            return cached is null
+                ? Array.Empty<ContractEquipmentSnapshot>()
+                : EndstoneEntityContainerService.BuildEquipmentSnapshot(cached);
         }
         catch (Exception exception)
         {
@@ -1534,6 +1573,86 @@ public sealed class EventPublisherComponent : ICarrierComponent
                 "The armor stand equipment at death could not be read."
             );
             return Array.Empty<ContractEquipmentSnapshot>();
+        }
+    }
+
+    private void RememberArmorStandEquipment(Actor actor)
+    {
+        var service = _entityContainerService;
+        if (service is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (service.TryReadArmorStand(actor.Handle, out var slots))
+            {
+                RememberArmorStandSlots(actor.Id, slots);
+            }
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogDebug(exception, "The armor stand equipment could not be cached.");
+        }
+    }
+
+    private void RememberArmorStandSlots(long id, EndstoneItemStackSnapshot[] slots)
+    {
+        if (_armorStandEquipment.Count >= 1024 && !_armorStandEquipment.ContainsKey(id))
+        {
+            _armorStandEquipment.Clear();
+        }
+
+        _armorStandEquipment[id] = slots;
+    }
+
+    /// <summary>
+    /// Refreshes the armor-stand equipment cache from the live level before a command can remove
+    /// or change a stand.
+    /// </summary>
+    private void SnapshotArmorStands()
+    {
+        var service = _entityContainerService;
+        var plugin = _plugin;
+        if (service is null || plugin is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var level = plugin.Interop.getServer()?.getLevel();
+            if (level is null)
+            {
+                return;
+            }
+
+            foreach (var handle in level.getActors())
+            {
+                if (handle == 0)
+                {
+                    continue;
+                }
+
+                var actor = InteropActor.Borrow(handle);
+                if (actor.getType() != ArmorStandActorType)
+                {
+                    continue;
+                }
+
+                if (service.TryReadArmorStand(handle, out var slots))
+                {
+                    RememberArmorStandSlots(actor.getId(), slots);
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogDebug(
+                exception,
+                "The armor stand equipment snapshots could not be refreshed."
+            );
         }
     }
 
