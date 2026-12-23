@@ -13,6 +13,7 @@ using ContractCommand = Hosihikari.Extension.Event.PlayerCommandEvent;
 using ContractDamage = Hosihikari.Extension.Event.EntityDamageEvent;
 using ContractDeath = Hosihikari.Extension.Event.EntityDeathEvent;
 using ContractDropItem = Hosihikari.Extension.Event.PlayerDropItemEvent;
+using ContractEntityContainer = Hosihikari.Extension.Event.EntityContainerTransactionEvent;
 using ContractGameMode = Hosihikari.Extension.Event.GameMode;
 using ContractGameModeChange = Hosihikari.Extension.Event.PlayerGameModeChangeEvent;
 using ContractInteract = Hosihikari.Extension.Event.PlayerInteractEvent;
@@ -71,9 +72,14 @@ namespace Hosihikari.Extension.Event.Endstone;
 /// <c>PlayerInteractActorEvent</c> carries the held main-hand item and the actor's pre-state
 /// sheared/leashed flags; a non-cancelled interaction schedules an observation-only
 /// <c>PlayerInteractActorAfterEvent</c> for the next tick, classifying the action from the
-/// before and after flags. Sign edits are published as <c>PlayerSignEditEvent</c> from the shim's
-/// packet parsing bridge over <c>PacketReceiveEvent</c> (BlockActorData) and
-/// <c>PacketSendEvent</c> (OpenSign, remembered for the edit-face fallback).
+/// before and after flags. The same tick-delayed snapshot diff publishes
+/// <c>EntityContainerTransactionEvent</c> for armor-stand equipment changes; item-frame
+/// placement, rotation and break changes are observed around the block interact and break
+/// events and published through the same contract. Death events carry the dead actor's unique
+/// id, custom name and always-visible name-tag flag. Sign edits are published as
+/// <c>PlayerSignEditEvent</c> from the shim's packet parsing bridge over
+/// <c>PacketReceiveEvent</c> (BlockActorData) and <c>PacketSendEvent</c> (OpenSign, remembered
+/// for the edit-face fallback).
 /// </para>
 /// </remarks>
 public sealed class EventPublisherComponent : ICarrierComponent
@@ -81,17 +87,25 @@ public sealed class EventPublisherComponent : ICarrierComponent
     private const int RecentDeathCapacity = 256;
     private const int OpenSignPacketId = 303;
     private const int BlockActorDataPacketId = 56;
+    private const string ArmorStandActorType = "minecraft:armor_stand";
+    private const string ItemFrameContainerType = "minecraft:item_frame";
+    private const string GlowItemFrameContainerType = "minecraft:glow_item_frame";
 
     private readonly List<EventSubscription> _subscriptions = [];
     private readonly HashSet<long> _reportedDeaths = [];
     private readonly Queue<long> _reportedDeathOrder = new();
     private readonly Dictionary<long, string> _lastDamageTypes = [];
+    private readonly Lock _pendingGate = new();
+    private readonly Dictionary<ItemFrameKey, ItemFramePending> _itemFramePending = [];
+    private readonly Dictionary<ItemFrameKey, ItemFramePending> _itemFrameBreaks = [];
+    private readonly Dictionary<ArmorStandKey, EndstoneItemStackSnapshot[]> _armorStandPending = [];
     private IEventBus? _bus;
     private BindingScope? _scope;
     private Plugin? _plugin;
     private ILogger? _logger;
     private PluginEnableGate? _gate;
     private EndstoneContainerService? _containerService;
+    private EndstoneEntityContainerService? _entityContainerService;
     private ServerExecutor? _afterExecutor;
     private IEndstoneSignPacketBridge? _signPacketBridge;
 
@@ -129,8 +143,16 @@ public sealed class EventPublisherComponent : ICarrierComponent
 
         _containerService?.Stop();
         _containerService = null;
+        _entityContainerService = null;
         _afterExecutor = null;
         _signPacketBridge = null;
+
+        lock (_pendingGate)
+        {
+            _itemFramePending.Clear();
+            _itemFrameBreaks.Clear();
+            _armorStandPending.Clear();
+        }
 
         foreach (var subscription in _subscriptions)
         {
@@ -226,6 +248,7 @@ public sealed class EventPublisherComponent : ICarrierComponent
                 EventBus.Register(plugin, "PacketReceiveEvent", OnPacketReceive, scope: scope)
             );
             StartContainer();
+            StartEntityContainer();
             EventExtension.MarkAvailable();
         }
         catch (Exception exception)
@@ -269,6 +292,37 @@ public sealed class EventPublisherComponent : ICarrierComponent
     }
 
     private void LogContainer(string message) => _logger?.LogWarning("{Message}", message);
+
+    /// <summary>Loads the entity-container read exports; failure leaves the other events on.</summary>
+    private void StartEntityContainer()
+    {
+        var bus = _bus;
+        if (bus is null || _entityContainerService is not null)
+        {
+            return;
+        }
+
+        try
+        {
+            var bridge = new EndstoneEntityContainerBridge(
+                EndstoneEntityContainerBridge.DefaultPath
+            );
+            _entityContainerService = new EndstoneEntityContainerService(
+                bridge,
+                bus,
+                LogEntityContainer
+            );
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogError(
+                exception,
+                "The entity container read bridge could not be loaded."
+            );
+        }
+    }
+
+    private void LogEntityContainer(string message) => _logger?.LogWarning("{Message}", message);
 
     /// <summary>Finds the live Endstone player behind a container callback's name/xuid.</summary>
     private IPlayerView ResolveContainerPlayer(string name, string xuid)
@@ -437,14 +491,17 @@ public sealed class EventPublisherComponent : ICarrierComponent
 
         using var data = block.Data;
         var itemType = breakEvent.ItemType;
+        var world = block.Dimension?.getName() ?? string.Empty;
+        var blockType = block.Type;
+        var states = data?.BlockStates;
         var contract = new ContractBlockBreak(
             new EndstonePlayerView(player),
-            block.Dimension?.getName() ?? string.Empty,
+            world,
             block.X,
             block.Y,
             block.Z,
-            block.Type,
-            data?.BlockStates,
+            blockType,
+            states,
             itemType.Length > 0,
             itemType
         );
@@ -452,6 +509,20 @@ public sealed class EventPublisherComponent : ICarrierComponent
         if (contract.IsCancelled)
         {
             breakEvent.Cancel();
+            return;
+        }
+
+        if (TryFrameContainerType(blockType, out var containerType))
+        {
+            CaptureItemFrameBreak(
+                player,
+                world,
+                block.X,
+                block.Y,
+                block.Z,
+                containerType,
+                ReadFacingName(states)
+            );
         }
     }
 
@@ -499,23 +570,43 @@ public sealed class EventPublisherComponent : ICarrierComponent
         var hasItem = interact.HasItem;
         var itemType = hasItem ? interact.ItemType : string.Empty;
         ContractInteract contract;
+        var frameContainerType = string.Empty;
+        string? frameFacing = null;
+        var frameWorld = string.Empty;
+        var frameX = 0;
+        var frameY = 0;
+        var frameZ = 0;
         if (interact.HasBlock && interact.Block is { } block)
         {
             using var data = block.Data;
+            var states = data?.BlockStates;
+            var world = block.Dimension?.getName() ?? string.Empty;
             contract = new ContractInteract(
                 new EndstonePlayerView(player),
                 action,
-                block.Dimension?.getName() ?? string.Empty,
+                world,
                 block.X,
                 block.Y,
                 block.Z,
                 block.Type,
-                data?.BlockStates,
+                states,
                 MapFace(interact.BlockFace),
                 interact.ClickedPosition,
                 hasItem,
                 itemType
             );
+            if (
+                action == ContractInteractAction.RightClickBlock
+                && TryFrameContainerType(block.Type, out var containerType)
+            )
+            {
+                frameContainerType = containerType;
+                frameFacing = ReadFacingName(states);
+                frameWorld = world;
+                frameX = block.X;
+                frameY = block.Y;
+                frameZ = block.Z;
+            }
         }
         else
         {
@@ -533,6 +624,20 @@ public sealed class EventPublisherComponent : ICarrierComponent
         if (contract.IsCancelled)
         {
             interact.Cancel();
+            return;
+        }
+
+        if (frameContainerType.Length != 0)
+        {
+            CaptureItemFrameInteraction(
+                player,
+                frameWorld,
+                frameX,
+                frameY,
+                frameZ,
+                frameContainerType,
+                frameFacing
+            );
         }
     }
 
@@ -583,6 +688,32 @@ public sealed class EventPublisherComponent : ICarrierComponent
             return;
         }
 
+        ArmorStandKey? armorStandKey = null;
+        EndstoneItemStackSnapshot[]? armorStandBefore = null;
+        var service = _entityContainerService;
+        if (service is not null && actorType == ArmorStandActorType)
+        {
+            try
+            {
+                var key = new ArmorStandKey(player.Handle, actorId);
+                if (
+                    service.TryReadArmorStand(actor.Handle, out var slots)
+                    && TryAddPending(_armorStandPending, key, slots)
+                )
+                {
+                    armorStandKey = key;
+                    armorStandBefore = slots;
+                }
+            }
+            catch (Exception exception)
+            {
+                _logger?.LogWarning(
+                    exception,
+                    "The armor stand equipment could not be observed."
+                );
+            }
+        }
+
         ScheduleInteractActorAfter(
             player,
             actor,
@@ -596,7 +727,9 @@ public sealed class EventPublisherComponent : ICarrierComponent
             hasItem,
             itemType,
             beforeSheared,
-            beforeLeashed
+            beforeLeashed,
+            armorStandKey,
+            armorStandBefore
         );
     }
 
@@ -613,13 +746,16 @@ public sealed class EventPublisherComponent : ICarrierComponent
         bool hasItem,
         string itemType,
         bool beforeSheared,
-        bool beforeLeashed
+        bool beforeLeashed,
+        ArmorStandKey? armorStandKey = null,
+        EndstoneItemStackSnapshot[]? armorStandBefore = null
     )
     {
         var bus = _bus;
         var plugin = _plugin;
         if (bus is null || plugin is null)
         {
+            ReleaseArmorStandPending(armorStandKey);
             return;
         }
 
@@ -631,11 +767,13 @@ public sealed class EventPublisherComponent : ICarrierComponent
         catch (Exception exception)
         {
             _logger?.LogWarning(exception, "The after-interaction task could not be scheduled.");
+            ReleaseArmorStandPending(armorStandKey);
             return;
         }
 
         void PublishAfter()
         {
+            ReleaseArmorStandPending(armorStandKey);
             try
             {
                 bool afterSheared;
@@ -677,6 +815,19 @@ public sealed class EventPublisherComponent : ICarrierComponent
                         afterLeashed
                     )
                 );
+                PublishArmorStandAfter(
+                    player,
+                    actor,
+                    armorStandKey,
+                    armorStandBefore,
+                    actorType,
+                    actorId,
+                    actorRuntimeId,
+                    world,
+                    x,
+                    y,
+                    z
+                );
             }
             catch (Exception exception)
             {
@@ -701,13 +852,352 @@ public sealed class EventPublisherComponent : ICarrierComponent
                         exception,
                         "The after-interaction task could not be scheduled."
                     );
+                    ReleaseArmorStandPending(armorStandKey);
                 }
             });
         }
         catch (Exception exception)
         {
             _logger?.LogWarning(exception, "The after-interaction task could not be scheduled.");
+            ReleaseArmorStandPending(armorStandKey);
         }
+    }
+
+    private void PublishArmorStandAfter(
+        Player player,
+        Actor actor,
+        ArmorStandKey? key,
+        EndstoneItemStackSnapshot[]? before,
+        string actorType,
+        long actorId,
+        ulong actorRuntimeId,
+        string world,
+        int x,
+        int y,
+        int z
+    )
+    {
+        if (key is null || before is null)
+        {
+            return;
+        }
+
+        var service = _entityContainerService;
+        if (service is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (!service.TryReadArmorStand(actor.Handle, out var after))
+            {
+                return;
+            }
+
+            service.PublishArmorStandChanges(
+                new EndstonePlayerView(player),
+                world,
+                x,
+                y,
+                z,
+                actorType,
+                actorId,
+                actorRuntimeId,
+                ArmorStandActorType,
+                before,
+                after
+            );
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogWarning(
+                exception,
+                "The armor stand equipment change could not be published."
+            );
+        }
+    }
+
+    private void CaptureItemFrameInteraction(
+        Player player,
+        string world,
+        int x,
+        int y,
+        int z,
+        string containerType,
+        string? facing
+    )
+    {
+        var service = _entityContainerService;
+        if (service is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (!service.TryReadItemFrame(world, x, y, z, out var before))
+            {
+                return;
+            }
+
+            var key = new ItemFrameKey(player.Handle, x, y, z);
+            var pending = new ItemFramePending(
+                player,
+                world,
+                x,
+                y,
+                z,
+                containerType,
+                facing,
+                before
+            );
+            if (!TryAddPending(_itemFramePending, key, pending))
+            {
+                return;
+            }
+
+            ScheduleAfterTick(
+                () => PublishItemFrameAfter(key),
+                () => RemovePending(_itemFramePending, key),
+                "item frame interaction"
+            );
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogWarning(exception, "The item frame interaction could not be observed.");
+        }
+    }
+
+    private void CaptureItemFrameBreak(
+        Player player,
+        string world,
+        int x,
+        int y,
+        int z,
+        string containerType,
+        string? facing
+    )
+    {
+        var service = _entityContainerService;
+        if (service is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (!service.TryReadItemFrame(world, x, y, z, out var before) || !before.HasItem)
+            {
+                return;
+            }
+
+            var key = new ItemFrameKey(player.Handle, x, y, z);
+            var pending = new ItemFramePending(
+                player,
+                world,
+                x,
+                y,
+                z,
+                containerType,
+                facing,
+                before
+            );
+            if (!TryAddPending(_itemFrameBreaks, key, pending))
+            {
+                return;
+            }
+
+            ScheduleAfterTick(
+                () => PublishItemFrameBreakAfter(key),
+                () => RemovePending(_itemFrameBreaks, key),
+                "item frame break"
+            );
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogWarning(exception, "The item frame break could not be observed.");
+        }
+    }
+
+    private void PublishItemFrameAfter(ItemFrameKey key) =>
+        PublishItemFramePending(_itemFramePending, key);
+
+    private void PublishItemFrameBreakAfter(ItemFrameKey key) =>
+        PublishItemFramePending(_itemFrameBreaks, key);
+
+    private void PublishItemFramePending(
+        Dictionary<ItemFrameKey, ItemFramePending> pendingMap,
+        ItemFrameKey key
+    )
+    {
+        ItemFramePending? pending;
+        lock (_pendingGate)
+        {
+            pendingMap.Remove(key, out pending);
+        }
+
+        if (pending is null)
+        {
+            return;
+        }
+
+        var service = _entityContainerService;
+        if (service is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (
+                !service.TryReadItemFrame(
+                    pending.World,
+                    pending.X,
+                    pending.Y,
+                    pending.Z,
+                    out var after
+                )
+            )
+            {
+                return;
+            }
+
+            service.PublishItemFrameChange(
+                new EndstonePlayerView(pending.Player),
+                pending.World,
+                pending.X,
+                pending.Y,
+                pending.Z,
+                pending.ContainerType,
+                pending.Facing,
+                pending.Before,
+                after
+            );
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogWarning(exception, "The item frame change callback threw.");
+        }
+    }
+
+    private void ScheduleAfterTick(Action callback, Action onScheduleFailed, string task)
+    {
+        var plugin = _plugin;
+        if (plugin is null)
+        {
+            onScheduleFailed();
+            return;
+        }
+
+        ServerExecutor executor;
+        try
+        {
+            executor = _afterExecutor ??= new ServerExecutor(plugin);
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogWarning(exception, "The {Task} task could not be scheduled.", task);
+            onScheduleFailed();
+            return;
+        }
+
+        try
+        {
+            executor.Post(() =>
+            {
+                try
+                {
+                    executor.Post(callback);
+                }
+                catch (Exception exception)
+                {
+                    _logger?.LogWarning(
+                        exception,
+                        "The {Task} task could not be scheduled.",
+                        task
+                    );
+                    onScheduleFailed();
+                }
+            });
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogWarning(exception, "The {Task} task could not be scheduled.", task);
+            onScheduleFailed();
+        }
+    }
+
+    private bool TryAddPending<TKey, TValue>(
+        Dictionary<TKey, TValue> pending,
+        TKey key,
+        TValue value
+    )
+        where TKey : notnull
+    {
+        lock (_pendingGate)
+        {
+            return pending.TryAdd(key, value);
+        }
+    }
+
+    private void RemovePending<TKey, TValue>(Dictionary<TKey, TValue> pending, TKey key)
+        where TKey : notnull
+    {
+        lock (_pendingGate)
+        {
+            pending.Remove(key);
+        }
+    }
+
+    private void ReleaseArmorStandPending(ArmorStandKey? key)
+    {
+        if (key is { } pendingKey)
+        {
+            RemovePending(_armorStandPending, pendingKey);
+        }
+    }
+
+    private static bool TryFrameContainerType(string blockType, out string containerType)
+    {
+        switch (blockType)
+        {
+            case "minecraft:frame":
+            case "minecraft:item_frame":
+                containerType = ItemFrameContainerType;
+                return true;
+            case "minecraft:glow_frame":
+            case "minecraft:glow_item_frame":
+                containerType = GlowItemFrameContainerType;
+                return true;
+            default:
+                containerType = string.Empty;
+                return false;
+        }
+    }
+
+    private static string? ReadFacingName(IReadOnlyDictionary<string, object>? states)
+    {
+        if (states is null || !states.TryGetValue("facing_direction", out var value))
+        {
+            return null;
+        }
+
+        var direction = value switch
+        {
+            int integer => integer,
+            _ => -1,
+        };
+        return direction switch
+        {
+            0 => "DOWN",
+            1 => "UP",
+            2 => "NORTH",
+            3 => "SOUTH",
+            4 => "WEST",
+            5 => "EAST",
+            _ => null,
+        };
     }
 
     internal static ContractInteractActorAction MapInteractActorAction(
@@ -988,6 +1478,7 @@ public sealed class EventPublisherComponent : ICarrierComponent
 
         var attribution = ReadDeathAttribution(source);
         var (world, x, y, z) = ReadPosition(actor);
+        var metadata = ReadDeathMetadata(actor);
         _bus?.Publish(
             new ContractDeath(
                 actor.Type,
@@ -999,7 +1490,10 @@ public sealed class EventPublisherComponent : ICarrierComponent
                 y,
                 z,
                 attribution.KillerEntityType,
-                attribution.KillerEntityId
+                attribution.KillerEntityId,
+                entityId: metadata.EntityId,
+                customName: metadata.CustomName,
+                customNameVisible: metadata.CustomNameVisible
             )
         );
     }
@@ -1018,6 +1512,7 @@ public sealed class EventPublisherComponent : ICarrierComponent
         var actor = player.AsActor();
         var attribution = ReadDeathAttribution(source);
         var (world, x, y, z) = ReadPosition(actor);
+        var metadata = ReadDeathMetadata(actor);
         _bus?.Publish(
             new ContractDeath(
                 actor?.Type ?? "minecraft:player",
@@ -1031,7 +1526,10 @@ public sealed class EventPublisherComponent : ICarrierComponent
                 attribution.KillerEntityType,
                 attribution.KillerEntityId,
                 death.DeathMessage ?? string.Empty,
-                death.DeathMessageParameters
+                death.DeathMessageParameters,
+                metadata.EntityId,
+                metadata.CustomName,
+                metadata.CustomNameVisible
             )
         );
     }
@@ -1112,6 +1610,40 @@ public sealed class EventPublisherComponent : ICarrierComponent
         return (killer, actor.Type, actor.Id);
     }
 
+    private (long EntityId, string CustomName, bool CustomNameVisible) ReadDeathMetadata(
+        Actor? actor
+    )
+    {
+        if (actor is null)
+        {
+            return (0, string.Empty, false);
+        }
+
+        long entityId = 0;
+        try
+        {
+            entityId = actor.Id;
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogDebug(exception, "The dead actor id could not be read.");
+        }
+
+        try
+        {
+            return (
+                entityId,
+                actor.Name ?? string.Empty,
+                actor.IsNameTagAlwaysVisible
+            );
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogDebug(exception, "The dead actor name metadata could not be read.");
+            return (entityId, string.Empty, false);
+        }
+    }
+
     private static (string World, int X, int Y, int Z) ReadPosition(Actor? actor)
     {
         if (actor is null)
@@ -1165,6 +1697,21 @@ public sealed class EventPublisherComponent : ICarrierComponent
         using var data = block.Data;
         return new ContractBlockSnapshot(block.X, block.Y, block.Z, block.Type, data?.BlockStates);
     }
+
+    private readonly record struct ItemFrameKey(nint Player, int X, int Y, int Z);
+
+    private readonly record struct ArmorStandKey(nint Player, long ActorId);
+
+    private sealed record ItemFramePending(
+        Player Player,
+        string World,
+        int X,
+        int Y,
+        int Z,
+        string ContainerType,
+        string? Facing,
+        EndstoneItemStackSnapshot Before
+    );
 }
 
 internal sealed class EndstonePlayerView(Player player) : IPlayerView

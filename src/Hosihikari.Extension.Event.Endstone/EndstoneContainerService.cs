@@ -134,7 +134,8 @@ internal sealed class EndstoneContainerService
                     record.ItemType,
                     record.Amount,
                     action,
-                    containerType
+                    containerType,
+                    record.Slot
                 )
             );
         }

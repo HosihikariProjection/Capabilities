@@ -9,7 +9,9 @@ namespace Hosihikari.Extension.Event;
 /// one event per stack. Player-inventory rearrangements, item drops and pickups, and crafting
 /// are not container transactions. The event is a read-only observation: it cannot cancel the
 /// transfer. <see cref="ContainerType"/> is the container block's identifier when the carrier
-/// can resolve it, and empty otherwise.
+/// can resolve it, and empty otherwise. <see cref="Slot"/> is the carrier's container-side slot
+/// index when available. Entity-owned containers (armor stands, item frames) publish
+/// <see cref="EntityContainerTransactionEvent"/> instead.
 /// </remarks>
 public sealed class ContainerTransactionEvent : ExtensionEvent
 {
@@ -23,10 +25,16 @@ public sealed class ContainerTransactionEvent : ExtensionEvent
         string itemType,
         int amount,
         ContainerTransactionAction action,
-        string containerType = ""
+        string containerType = "",
+        int slot = -1
     )
     {
         ValidateAction(action);
+        if (slot < -1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(slot), slot, "Unknown slot value.");
+        }
+
         Player = player ?? throw new ArgumentNullException(nameof(player));
         World = world ?? throw new ArgumentNullException(nameof(world));
         X = x;
@@ -36,6 +44,7 @@ public sealed class ContainerTransactionEvent : ExtensionEvent
         Amount = amount;
         Action = action;
         ContainerType = containerType ?? throw new ArgumentNullException(nameof(containerType));
+        Slot = slot;
     }
 
     /// <summary>The player that moved the stack.</summary>
@@ -67,6 +76,17 @@ public sealed class ContainerTransactionEvent : ExtensionEvent
     /// carrier could not resolve it.
     /// </summary>
     public string ContainerType { get; }
+
+    /// <summary>
+    /// The container-side slot index the stack changed in, or <c>-1</c> when the carrier could
+    /// not report one.
+    /// </summary>
+    /// <remarks>
+    /// The index is the carrier's own container slot (for example a chest slot), reported as-is
+    /// without a double-chest or UI remapping. Carriers that cannot supply the index leave it at
+    /// <c>-1</c>.
+    /// </remarks>
+    public int Slot { get; }
 
     private static void ValidateAction(ContainerTransactionAction action)
     {

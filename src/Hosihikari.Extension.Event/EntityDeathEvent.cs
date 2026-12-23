@@ -12,6 +12,9 @@ namespace Hosihikari.Extension.Event;
 /// <see cref="KillerEntityType"/> / <see cref="KillerEntityId"/> identify the attributed killer
 /// entity (player or non-player) chosen with the same attributed-then-direct order, so a mob or
 /// projectile shooter is still visible when the killer is not a player.
+/// <see cref="EntityId"/>, <see cref="CustomName"/> and <see cref="CustomNameVisible"/> describe
+/// the dead actor itself; carriers that cannot expose them leave the defaults (<c>0</c>, empty,
+/// <see langword="false"/>).
 /// <para>
 /// Death events are observation-only on every current carrier: Endstone's
 /// <c>ActorDeathEvent</c>/<c>PlayerDeathEvent</c>, LeviLamina's <c>MobDieEvent</c>/<c>PlayerDieEvent</c>
@@ -35,7 +38,10 @@ public sealed class EntityDeathEvent : ExtensionEvent
         string killerEntityType = "",
         long killerEntityId = 0,
         string deathMessage = "",
-        IReadOnlyList<string>? deathMessageParameters = null
+        IReadOnlyList<string>? deathMessageParameters = null,
+        long entityId = 0,
+        string? customName = null,
+        bool customNameVisible = false
     )
     {
         EntityType = entityType ?? throw new ArgumentNullException(nameof(entityType));
@@ -53,6 +59,9 @@ public sealed class EntityDeathEvent : ExtensionEvent
             deathMessageParameters is { Count: > 0 }
                 ? new ReadOnlyCollection<string>(new List<string>(deathMessageParameters))
                 : Array.Empty<string>();
+        EntityId = entityId;
+        CustomName = customName ?? string.Empty;
+        CustomNameVisible = customNameVisible;
     }
 
     /// <summary>The dead entity's type identifier, for example <c>minecraft:zombie</c>.</summary>
@@ -112,4 +121,34 @@ public sealed class EntityDeathEvent : ExtensionEvent
     /// the message is literal, absent or the carrier reports no parameters.
     /// </summary>
     public IReadOnlyList<string> DeathMessageParameters { get; }
+
+    /// <summary>
+    /// The dead entity's unique id, or <c>0</c> when the carrier could not report one.
+    /// </summary>
+    /// <remarks>
+    /// Current carriers populate this from the dead actor on Endstone only; LeviLamina and the
+    /// self-hosted Bedrock carrier leave it <c>0</c>.
+    /// </remarks>
+    public long EntityId { get; }
+
+    /// <summary>
+    /// The dead actor's custom name (name tag) as the carrier reports it, or empty when the
+    /// entity is unnamed or the carrier does not expose it.
+    /// </summary>
+    /// <remarks>
+    /// Current carriers populate this from the dead actor on Endstone only; LeviLamina and the
+    /// self-hosted Bedrock carrier leave it empty.
+    /// </remarks>
+    public string CustomName { get; }
+
+    /// <summary>
+    /// Whether the dead actor's name tag is always visible, or <see langword="false"/> when it
+    /// is not or the carrier does not expose it.
+    /// </summary>
+    /// <remarks>
+    /// Matches the carrier's "always show name tag" flag (Endstone's
+    /// <c>isNameTagAlwaysVisible</c>). Current carriers populate this on Endstone only;
+    /// LeviLamina and the self-hosted Bedrock carrier leave it <see langword="false"/>.
+    /// </remarks>
+    public bool CustomNameVisible { get; }
 }
