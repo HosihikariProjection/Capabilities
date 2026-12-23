@@ -1448,15 +1448,18 @@ public sealed class EventPublisherComponent : ICarrierComponent
             return;
         }
 
+        // Armor stands extend Mob in Bedrock, yet removal (including /kill) can happen with a
+        // non-zero health, so they publish regardless of mob health and even when AsMob() is null.
+        var isArmorStand = actor.Type == ArmorStandActorType;
         var mob = actor.AsMob();
-        if (mob is not null)
+        if (mob is null)
         {
-            if (mob.Health > 0)
+            if (!isArmorStand)
             {
                 return;
             }
         }
-        else if (actor.Type != ArmorStandActorType)
+        else if (mob.Health > 0 && !isArmorStand)
         {
             return;
         }
