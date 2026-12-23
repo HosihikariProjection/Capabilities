@@ -58,4 +58,7 @@ internal sealed class EndstoneContainerRecord
 
     /// <summary>0 for a stack entering the container, 1 for a stack leaving it.</summary>
     public int Action { get; init; }
+
+    /// <summary>The container-side slot index, or -1 when the shim did not report one.</summary>
+    public int Slot { get; init; } = -1;
 }

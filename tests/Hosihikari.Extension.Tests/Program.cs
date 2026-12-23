@@ -193,12 +193,13 @@ Check(
     "mob death keeps its coordinates",
     mobDeath.X == 1 && mobDeath.Y == 2 && mobDeath.Z == 3
 );
-Check(
-    "death defaults the new payload fields",
-    mobDeath.KillerEntityType == string.Empty
+Check("death defaults the new payload fields", mobDeath.KillerEntityType == string.Empty
         && mobDeath.KillerEntityId == 0
         && mobDeath.DeathMessage == string.Empty
         && mobDeath.DeathMessageParameters.Count == 0
+        && mobDeath.EntityId == 0
+        && mobDeath.CustomName == string.Empty
+        && !mobDeath.CustomNameVisible
 );
 var deathMessageParameters = new List<string> { "Alex", "minecraft:zombie" };
 var attributedDeath = new EntityDeathEvent(
@@ -246,6 +247,39 @@ Check(
         && nullPayloadDeath.KillerEntityId == -7
         && nullPayloadDeath.DeathMessage == string.Empty
         && nullPayloadDeath.DeathMessageParameters.Count == 0
+);
+var namedDeath = new EntityDeathEvent(
+    "minecraft:zombie",
+    null,
+    null,
+    "fall",
+    "Overworld",
+    0,
+    0,
+    0,
+    entityId: 987654,
+    customName: "OldZombie",
+    customNameVisible: true
+);
+Check(
+    "death carries the dead actor metadata",
+    namedDeath.EntityId == 987654
+        && namedDeath.CustomName == "OldZombie"
+        && namedDeath.CustomNameVisible
+);
+Check(
+    "death normalizes a null custom name",
+    new EntityDeathEvent(
+        "minecraft:zombie",
+        null,
+        null,
+        "fall",
+        "Overworld",
+        0,
+        0,
+        0,
+        customName: null
+    ).CustomName == string.Empty
 );
 var deadPlayer = new FakePlayer();
 var playerDeath = new EntityDeathEvent(
@@ -910,11 +944,215 @@ Check("container transaction keeps its type", containerAdded.ItemType == "minecr
 Check("container transaction keeps its amount", containerAdded.Amount == 8);
 Check("container transaction keeps its action", containerAdded.Action == ContainerTransactionAction.Added);
 Check("container transaction keeps its container type", containerAdded.ContainerType == "minecraft:chest");
+Check("container transaction slot defaults to unknown", containerAdded.Slot == -1);
+Check(
+    "container transaction keeps an explicit slot",
+    new ContainerTransactionEvent(
+        new FakePlayer(),
+        "Overworld",
+        1,
+        2,
+        3,
+        "minecraft:stone",
+        1,
+        ContainerTransactionAction.Added,
+        "minecraft:chest",
+        17
+    ).Slot == 17
+);
+Check(
+    "container transaction rejects a negative slot below unknown",
+    Throws<ArgumentOutOfRangeException>(() =>
+        new ContainerTransactionEvent(
+            new FakePlayer(),
+            "w",
+            0,
+            0,
+            0,
+            "minecraft:stone",
+            1,
+            ContainerTransactionAction.Added,
+            "minecraft:chest",
+            -2
+        )
+    )
+);
 Check(
     "container transaction is not cancellable",
     containerAdded is ExtensionEvent
         && !typeof(CancellableExtensionEvent).IsAssignableFrom(typeof(ContainerTransactionEvent))
 );
+var frameContainerAdded = new EntityContainerTransactionEvent(
+    new FakePlayer(),
+    "Overworld",
+    12,
+    65,
+    -4,
+    "minecraft:item_frame",
+    0,
+    0,
+    "minecraft:item_frame",
+    0,
+    "minecraft:stone",
+    1,
+    ContainerTransactionAction.Added,
+    "NORTH"
+);
+Check("entity container keeps its player", frameContainerAdded.Player.Name == "Steve");
+Check("entity container keeps its world", frameContainerAdded.World == "Overworld");
+Check(
+    "entity container keeps its coordinates",
+    frameContainerAdded is { X: 12, Y: 65, Z: -4 }
+);
+Check(
+    "entity container keeps its actor identity",
+    frameContainerAdded.ActorType == "minecraft:item_frame"
+        && frameContainerAdded.ActorId == 0
+        && frameContainerAdded.ActorRuntimeId == 0
+);
+Check(
+    "entity container keeps its container type and slot",
+    frameContainerAdded.ContainerType == "minecraft:item_frame"
+        && frameContainerAdded.Slot == 0
+);
+Check(
+    "entity container keeps its item and action",
+    frameContainerAdded.ItemType == "minecraft:stone"
+        && frameContainerAdded.Amount == 1
+        && frameContainerAdded.Action == ContainerTransactionAction.Added
+);
+Check("entity container keeps its facing", frameContainerAdded.Facing == "NORTH");
+Check(
+    "entity container is not cancellable",
+    frameContainerAdded is ExtensionEvent
+        && !typeof(CancellableExtensionEvent).IsAssignableFrom(
+            typeof(EntityContainerTransactionEvent)
+        )
+);
+var armorStandContainer = new EntityContainerTransactionEvent(
+    new FakePlayer(),
+    "Overworld",
+    1,
+    2,
+    3,
+    "minecraft:armor_stand",
+    101,
+    202UL,
+    "minecraft:armor_stand",
+    3,
+    "minecraft:diamond_helmet",
+    1,
+    ContainerTransactionAction.Removed
+);
+Check(
+    "armor stand container keeps its actor identity",
+    armorStandContainer.ActorType == "minecraft:armor_stand"
+        && armorStandContainer.ActorId == 101
+        && armorStandContainer.ActorRuntimeId == 202UL
+        && armorStandContainer.ContainerType == "minecraft:armor_stand"
+        && armorStandContainer.Slot == 3
+);
+Check("armor stand container facing defaults to null", armorStandContainer.Facing is null);
+Check(
+    "entity container normalizes an empty facing to null",
+    new EntityContainerTransactionEvent(
+        new FakePlayer(),
+        "Overworld",
+        0,
+        0,
+        0,
+        "minecraft:armor_stand",
+        1,
+        2UL,
+        "minecraft:armor_stand",
+        0,
+        "minecraft:stone",
+        1,
+        ContainerTransactionAction.Added,
+        ""
+    ).Facing is null
+);
+Check(
+    "entity container rejects a negative slot",
+    Throws<ArgumentOutOfRangeException>(() =>
+        new EntityContainerTransactionEvent(
+            new FakePlayer(),
+            "Overworld",
+            0,
+            0,
+            0,
+            "minecraft:armor_stand",
+            1,
+            2UL,
+            "minecraft:armor_stand",
+            -1,
+            "minecraft:stone",
+            1,
+            ContainerTransactionAction.Added
+        )
+    )
+);
+Check(
+    "entity container rejects an unknown action",
+    Throws<ArgumentOutOfRangeException>(() =>
+        new EntityContainerTransactionEvent(
+            new FakePlayer(),
+            "Overworld",
+            0,
+            0,
+            0,
+            "minecraft:armor_stand",
+            1,
+            2UL,
+            "minecraft:armor_stand",
+            0,
+            "minecraft:stone",
+            1,
+            (ContainerTransactionAction)99
+        )
+    )
+);
+Check(
+    "entity container rejects a null player",
+    Throws<ArgumentNullException>(() =>
+        new EntityContainerTransactionEvent(
+            null!,
+            "Overworld",
+            0,
+            0,
+            0,
+            "minecraft:item_frame",
+            0,
+            0,
+            "minecraft:item_frame",
+            0,
+            "minecraft:stone",
+            1,
+            ContainerTransactionAction.Added
+        )
+    )
+);
+Check(
+    "entity container rejects a null item type",
+    Throws<ArgumentNullException>(() =>
+        new EntityContainerTransactionEvent(
+            new FakePlayer(),
+            "Overworld",
+            0,
+            0,
+            0,
+            "minecraft:item_frame",
+            0,
+            0,
+            "minecraft:item_frame",
+            0,
+            null!,
+            1,
+            ContainerTransactionAction.Added
+        )
+    )
+);
+
 var containerRemoved = new ContainerTransactionEvent(
     new FakePlayer(),
     "Nether",
@@ -3551,8 +3789,8 @@ Check(
 // Endstone container transactions: native record layout, decoding and contract publication.
 {
     Check(
-        "the Endstone container record is 112 bytes",
-        Marshal.SizeOf<NativeContainerEvent>() == 112
+        "the Endstone container record is 120 bytes",
+        Marshal.SizeOf<NativeContainerEvent>() == 120
     );
     Check(
         "the Endstone container fields keep their offsets",
@@ -3569,6 +3807,7 @@ Check(
             && Marshal.OffsetOf<NativeContainerEvent>(nameof(NativeContainerEvent.HasBlock)).ToInt32() == 100
             && Marshal.OffsetOf<NativeContainerEvent>(nameof(NativeContainerEvent.Amount)).ToInt32() == 104
             && Marshal.OffsetOf<NativeContainerEvent>(nameof(NativeContainerEvent.Action)).ToInt32() == 108
+            && Marshal.OffsetOf<NativeContainerEvent>(nameof(NativeContainerEvent.Slot)).ToInt32() == 112
     );
 
     var containerNameBytes = System.Text.Encoding.UTF8.GetBytes("Alex");
@@ -3585,7 +3824,7 @@ Check(
             var nativeContainerEvent = new NativeContainerEvent
             {
                 Size = (uint)sizeof(NativeContainerEvent),
-                Version = 1,
+                Version = 2,
                 Player = 0x7000,
                 PlayerName = new NativeContainerStringView
                 {
@@ -3615,6 +3854,7 @@ Check(
                 HasBlock = 1,
                 Amount = 5,
                 Action = 1,
+                Slot = 4,
             };
             var decodedContainer = EndstoneContainerBridge.Decode(nativeContainerEvent);
             Check(
@@ -3633,6 +3873,7 @@ Check(
                         Z: -3,
                         Amount: 5,
                         Action: 1,
+                        Slot: 4,
                     }
                     && decodedContainer.HasBlock
             );
@@ -3674,6 +3915,7 @@ Check(
             HasBlock = true,
             Amount = 3,
             Action = 0,
+            Slot = 5,
         }
     );
     var endstoneContainerAdded = containerBus.Published.OfType<ContainerTransactionEvent>().Last();
@@ -3690,6 +3932,7 @@ Check(
                 ItemType: "minecraft:stone",
                 Amount: 3,
                 ContainerType: "minecraft:chest",
+                Slot: 5,
             }
             && endstoneContainerAdded.Action == ContainerTransactionAction.Added
             && containerLookup == ("Overworld", 1, 64, 2)
@@ -3710,6 +3953,7 @@ Check(
             HasBlock = true,
             Amount = 2,
             Action = 1,
+            Slot = 0,
         }
     );
     var endstoneContainerRemoved = containerBus.Published.OfType<ContainerTransactionEvent>().Last();
@@ -3725,6 +3969,7 @@ Check(
                 ItemType: "minecraft:dirt",
                 Amount: 2,
                 ContainerType: "minecraft:chest",
+                Slot: 0,
             }
             && containerLookup == ("Nether", 9, 65, 8)
     );
@@ -3750,7 +3995,7 @@ Check(
     Check(
         "an Endstone container event without a block uses zero coordinates",
         containerNoBlock.Player.Name == "Bob"
-            && containerNoBlock is { X: 0, Y: 0, Z: 0, ContainerType: "" }
+            && containerNoBlock is { X: 0, Y: 0, Z: 0, ContainerType: "", Slot: -1 }
             && containerNoBlock.World == "TheEnd"
             && containerLookupCalls == 0
     );
@@ -3833,6 +4078,303 @@ Check(
             && fallbackContainerView.Xuid == ""
             && fallbackContainerView.NativeView is null
             && Throws<NotSupportedException>(() => fallbackContainerView.SendMessage("hi"))
+    );
+}
+
+// Endstone entity containers: item-frame and actor-equipment snapshots, diffing and publication.
+{
+    var decodedStone = EndstoneEntityContainerBridge.Decode(
+        System.Text.Encoding.UTF8.GetBytes("minecraft:stone\0"),
+        16,
+        3
+    );
+    Check(
+        "entity container bridge decodes an item snapshot",
+        decodedStone is { ItemType: "minecraft:stone", Amount: 3 } && decodedStone.HasItem
+    );
+    Check(
+        "entity container bridge decodes an empty snapshot",
+        !EndstoneEntityContainerBridge.Decode([], 0, 0).HasItem
+    );
+    Check(
+        "entity container bridge trims the terminator to the payload",
+        EndstoneEntityContainerBridge.Decode(
+            System.Text.Encoding.UTF8.GetBytes("minecraft:dirt\0"),
+            15,
+            1
+        ) is { ItemType: "minecraft:dirt", Amount: 1 }
+    );
+
+    var noChanges = EndstoneEntityContainerService.ComputeChanges(
+        [new("minecraft:stone", 2), EndstoneItemStackSnapshot.Empty],
+        [new("minecraft:stone", 2), EndstoneItemStackSnapshot.Empty]
+    );
+    Check("entity container diff ignores unchanged slots", noChanges.Count == 0);
+    var addedDelta = EndstoneEntityContainerService.ComputeChanges(
+        [new("minecraft:stone", 2)],
+        [new("minecraft:stone", 5)]
+    );
+    Check(
+        "entity container diff reports a same-type addition",
+        addedDelta is [ { Slot: 0, ItemType: "minecraft:stone", Amount: 3, Action: ContainerTransactionAction.Added } ]
+    );
+    var removedDelta = EndstoneEntityContainerService.ComputeChanges(
+        [new("minecraft:dirt", 4)],
+        [new("minecraft:dirt", 1)]
+    );
+    Check(
+        "entity container diff reports a same-type removal",
+        removedDelta is [ { Slot: 0, ItemType: "minecraft:dirt", Amount: 3, Action: ContainerTransactionAction.Removed } ]
+    );
+    var swapped = EndstoneEntityContainerService.ComputeChanges(
+        [new("minecraft:gold_helmet", 1)],
+        [new("minecraft:iron_helmet", 1)]
+    );
+    Check(
+        "entity container diff reports a swap as remove then add",
+        swapped is
+        [
+            { Slot: 0, ItemType: "minecraft:gold_helmet", Amount: 1, Action: ContainerTransactionAction.Removed },
+            { Slot: 0, ItemType: "minecraft:iron_helmet", Amount: 1, Action: ContainerTransactionAction.Added }
+        ]
+    );
+    Check(
+        "entity container diff rejects mismatched slot counts",
+        Throws<ArgumentException>(() =>
+            EndstoneEntityContainerService.ComputeChanges(
+                [EndstoneItemStackSnapshot.Empty],
+                []
+            )
+        )
+    );
+
+    var entityBus = new FakeEventBus();
+    var entityBridge = new FakeEndstoneEntityContainerBridge();
+    var entityLogs = new List<string>();
+    var entityService = new EndstoneEntityContainerService(
+        entityBridge,
+        entityBus,
+        entityLogs.Add
+    );
+
+    entityBridge.NextItemFrameStatus = EndstoneEntityContainerStatus.Ok;
+    entityBridge.NextItemFrame = new EndstoneItemStackSnapshot("minecraft:stone", 2);
+    Check(
+        "the entity container service reads an item frame snapshot",
+        entityService.TryReadItemFrame("Overworld", 1, 2, 3, out var frameRead)
+            && frameRead is { ItemType: "minecraft:stone", Amount: 2 }
+    );
+    Check(
+        "the entity container service forwards item frame arguments",
+        entityBridge.LastFrameRead == ("Overworld", 1, 2, 3)
+    );
+
+    entityBridge.NextItemFrameStatus = EndstoneEntityContainerStatus.NotFound;
+    Check(
+        "the entity container service treats a missing frame as empty",
+        entityService.TryReadItemFrame("Overworld", 1, 2, 3, out var missingFrame)
+            && !missingFrame.HasItem
+    );
+
+    entityBridge.NextItemFrameStatus = EndstoneEntityContainerStatus.UnknownWorld;
+    entityBridge.LastErrorText = "world 'Nether' was not found";
+    var frameLogCount = entityLogs.Count;
+    Check(
+        "the entity container service reports an item frame failure",
+        !entityService.TryReadItemFrame("Nether", 0, 0, 0, out _)
+            && entityLogs.Count == frameLogCount + 1
+            && entityLogs[^1].Contains("was not found", StringComparison.Ordinal)
+    );
+
+    entityBridge.NextEquipment =
+    [
+        new("minecraft:diamond_boots", 1),
+        EndstoneItemStackSnapshot.Empty,
+        EndstoneItemStackSnapshot.Empty,
+        new("minecraft:iron_helmet", 1),
+        new("minecraft:stone", 12),
+        EndstoneItemStackSnapshot.Empty,
+    ];
+    Check(
+        "the entity container service reads six armor stand slots",
+        entityService.TryReadArmorStand(0x800, out var slotsRead)
+            && slotsRead.Length == 6
+            && slotsRead[0].ItemType == "minecraft:diamond_boots"
+            && slotsRead[3].ItemType == "minecraft:iron_helmet"
+            && slotsRead[4] is { ItemType: "minecraft:stone", Amount: 12 }
+    );
+    Check(
+        "the entity container service forwards the actor and every slot",
+        entityBridge.LastEquipmentActor == 0x800
+            && entityBridge.EquipmentSlotsRead.SequenceEqual([0, 1, 2, 3, 4, 5])
+    );
+
+    entityBridge.EquipmentStatus = EndstoneEntityContainerStatus.NotFound;
+    entityBridge.LastErrorText = "the actor has no equipment component";
+    var equipmentLogCount = entityLogs.Count;
+    Check(
+        "the entity container service reports an equipment failure",
+        !entityService.TryReadArmorStand(0x801, out _)
+            && entityLogs.Count == equipmentLogCount + 1
+            && entityLogs[^1].Contains("equipment component", StringComparison.Ordinal)
+    );
+    entityBridge.EquipmentStatus = EndstoneEntityContainerStatus.Ok;
+
+    entityBus.Published.Clear();
+    entityService.PublishArmorStandChanges(
+        new NamedPlayerView("Alex", "xuid-alex"),
+        "Overworld",
+        10,
+        65,
+        -2,
+        "minecraft:armor_stand",
+        321,
+        654UL,
+        "minecraft:armor_stand",
+        [
+            new("minecraft:diamond_boots", 1),
+            EndstoneItemStackSnapshot.Empty,
+            EndstoneItemStackSnapshot.Empty,
+            EndstoneItemStackSnapshot.Empty,
+            new("minecraft:stone", 12),
+            new("minecraft:shield", 1),
+        ],
+        [
+            EndstoneItemStackSnapshot.Empty,
+            EndstoneItemStackSnapshot.Empty,
+            EndstoneItemStackSnapshot.Empty,
+            new("minecraft:iron_helmet", 1),
+            new("minecraft:stone", 16),
+            new("minecraft:shield", 1),
+        ]
+    );
+    var standEvents = entityBus.Published.OfType<EntityContainerTransactionEvent>().ToArray();
+    Check(
+        "an armor stand diff publishes one event per changed slot",
+        standEvents.Length == 3
+            && standEvents[0] is
+            {
+                Slot: 0,
+                ItemType: "minecraft:diamond_boots",
+                Amount: 1,
+                Action: ContainerTransactionAction.Removed,
+            }
+            && standEvents[1] is
+            {
+                Slot: 3,
+                ItemType: "minecraft:iron_helmet",
+                Amount: 1,
+                Action: ContainerTransactionAction.Added,
+            }
+            && standEvents[2] is
+            {
+                Slot: 4,
+                ItemType: "minecraft:stone",
+                Amount: 4,
+                Action: ContainerTransactionAction.Added,
+            }
+    );
+    Check(
+        "an armor stand event carries the actor identity and location",
+        standEvents[0] is
+        {
+            ActorType: "minecraft:armor_stand",
+            ActorId: 321,
+            ActorRuntimeId: 654UL,
+            ContainerType: "minecraft:armor_stand",
+            World: "Overworld",
+            X: 10,
+            Y: 65,
+            Z: -2,
+            Facing: null,
+        }
+            && standEvents[0].Player.Name == "Alex"
+    );
+
+    entityBus.Published.Clear();
+    entityService.PublishItemFrameChange(
+        new NamedPlayerView("Alex", "xuid-alex"),
+        "Overworld",
+        4,
+        70,
+        9,
+        "minecraft:item_frame",
+        "NORTH",
+        EndstoneItemStackSnapshot.Empty,
+        new("minecraft:stone", 5)
+    );
+    var frameEvents = entityBus.Published.OfType<EntityContainerTransactionEvent>().ToArray();
+    Check(
+        "an item frame addition publishes one normalized stack",
+        frameEvents is
+        [
+            {
+                ActorType: "minecraft:item_frame",
+                ActorId: 0,
+                ActorRuntimeId: 0,
+                ContainerType: "minecraft:item_frame",
+                Slot: 0,
+                ItemType: "minecraft:stone",
+                Amount: 1,
+                Action: ContainerTransactionAction.Added,
+                Facing: "NORTH",
+            }
+        ]
+            && frameEvents[0].Player.Name == "Alex"
+            && frameEvents[0] is { World: "Overworld", X: 4, Y: 70, Z: 9 }
+    );
+
+    entityBus.Published.Clear();
+    entityService.PublishItemFrameChange(
+        new NamedPlayerView("Alex", "xuid-alex"),
+        "Overworld",
+        4,
+        70,
+        9,
+        "minecraft:glow_item_frame",
+        "EAST",
+        new("minecraft:stone", 1),
+        new("minecraft:dirt", 1)
+    );
+    var glowFrameEvents = entityBus.Published.OfType<EntityContainerTransactionEvent>().ToArray();
+    Check(
+        "an item frame swap publishes the removed then added stack",
+        glowFrameEvents is
+        [
+            {
+                ContainerType: "minecraft:glow_item_frame",
+                Slot: 0,
+                ItemType: "minecraft:stone",
+                Amount: 1,
+                Action: ContainerTransactionAction.Removed,
+                Facing: "EAST",
+            },
+            {
+                ContainerType: "minecraft:glow_item_frame",
+                Slot: 0,
+                ItemType: "minecraft:dirt",
+                Amount: 1,
+                Action: ContainerTransactionAction.Added,
+                Facing: "EAST",
+            },
+        ]
+    );
+
+    entityBus.Published.Clear();
+    entityService.PublishItemFrameChange(
+        new NamedPlayerView("Alex", "xuid-alex"),
+        "Overworld",
+        4,
+        70,
+        9,
+        "minecraft:item_frame",
+        "NORTH",
+        new("minecraft:stone", 1),
+        new("minecraft:stone", 1)
+    );
+    Check(
+        "an item frame rotation publishes nothing",
+        entityBus.Published.Count == 0
     );
 }
 
@@ -4185,6 +4727,59 @@ sealed class FakeEndstoneContainerBridge : IEndstoneContainerBridge
     public string? LastError() => LastErrorText;
 
     public void Emit(EndstoneContainerRecord record) => Sink?.Invoke(record);
+}
+
+sealed class FakeEndstoneEntityContainerBridge : IEndstoneEntityContainerBridge
+{
+    public EndstoneEntityContainerStatus NextItemFrameStatus { get; set; }
+    public EndstoneItemStackSnapshot NextItemFrame { get; set; }
+    public EndstoneEntityContainerStatus EquipmentStatus { get; set; }
+    public EndstoneItemStackSnapshot[] NextEquipment { get; set; } =
+        new EndstoneItemStackSnapshot[6];
+    public string? LastErrorText { get; set; }
+    public (string World, int X, int Y, int Z) LastFrameRead { get; private set; }
+    public nint LastEquipmentActor { get; private set; }
+    public List<int> EquipmentSlotsRead { get; } = [];
+    public int LastErrorCalls { get; private set; }
+
+    public EndstoneEntityContainerStatus ReadItemFrame(
+        string world,
+        int x,
+        int y,
+        int z,
+        out EndstoneItemStackSnapshot item
+    )
+    {
+        LastFrameRead = (world, x, y, z);
+        item =
+            NextItemFrameStatus == EndstoneEntityContainerStatus.Ok
+                ? NextItemFrame
+                : EndstoneItemStackSnapshot.Empty;
+        return NextItemFrameStatus;
+    }
+
+    public EndstoneEntityContainerStatus ReadEquipment(
+        nint actor,
+        int slot,
+        out EndstoneItemStackSnapshot item
+    )
+    {
+        LastEquipmentActor = actor;
+        EquipmentSlotsRead.Add(slot);
+        item =
+            EquipmentStatus == EndstoneEntityContainerStatus.Ok
+            && slot >= 0
+            && slot < NextEquipment.Length
+                ? NextEquipment[slot]
+                : EndstoneItemStackSnapshot.Empty;
+        return EquipmentStatus;
+    }
+
+    public string? LastError()
+    {
+        LastErrorCalls++;
+        return LastErrorText;
+    }
 }
 
 sealed class FakeHook(nint target) : IHook

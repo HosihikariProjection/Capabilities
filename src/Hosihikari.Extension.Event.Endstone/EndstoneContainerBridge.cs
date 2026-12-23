@@ -22,7 +22,7 @@ internal sealed unsafe class EndstoneContainerBridge : IEndstoneContainerBridge
     private const string DetachExport = "hosihikari_endstone_container_detach";
     private const string LastErrorExport = "hosihikari_endstone_container_last_error";
 
-    private const uint EventVersion = 1;
+    private const uint EventVersion = 2;
 
     private readonly nint _library;
     private readonly Action<string> _log;
@@ -136,6 +136,7 @@ internal sealed unsafe class EndstoneContainerBridge : IEndstoneContainerBridge
             HasBlock = native->HasBlock != 0,
             Amount = native->Amount,
             Action = native->Action,
+            Slot = native->Slot,
         };
 
     /// <summary>Copies one record from a managed copy of the native layout.</summary>
@@ -224,4 +225,5 @@ internal struct NativeContainerEvent
     public int HasBlock;
     public int Amount;
     public int Action;
+    public int Slot;
 }
