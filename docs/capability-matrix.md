@@ -209,8 +209,8 @@ edit-face fallback) and `PacketReceiveEvent` (id 56 `BlockActorData`,
 `HosihikariSignEditInfo`), resolving the player from the receive event and the world from the
 player's dimension. The Idiomatic `Signs.TryRead`/`SignText` helper reads both faces through
 `hosihikari_endstone_sign_read`. These additions are compiled and unit-tested (fake bridges and
-decode/classification helpers) but require the generator shim carrying the new exports and are
-not live-smoke verified yet.
+decode/classification helpers); Proton's slice 15 live smoke passed 97/97 against the deployed
+payload carrying the new shim exports, including shear/leash classification and sign read/edit.
 
 The Endstone event publisher also registers `PlayerCommandEvent` through the Idiomatic
 `Event.AsPlayerCommand()` wrapper (`Player` / writable `Command` / `IsCancelled` / `Cancel`).
