@@ -471,8 +471,9 @@ than two), and native failures are logged and skipped. LL and self-hosted Bedroc
 this event yet. Both new contracts and the Endstone capture paths are compiled and unit-tested
 with fake bridges; Proton's slice 16 smoke verified live the armor-stand equip (`Added`, slot 3),
 item-frame placement (`Added`, slot 0, `Amount` 1, `Facing` `WEST` from `facing_direction`),
-rotation (no event), and frame break removal (`Removed` with the same slot and facing), while
-armor-stand destruction and a frame's supporting-block break are not captured yet.
+rotation (no event), empty-hand punch take (`Removed`), and frame break removal (`Removed` with
+the same slot and facing), while armor-stand destruction and a frame's supporting-block break
+are not captured yet.
 
 An unavailable capability throws `CarrierCapabilityUnavailableException` from its entry point
 and reports `IsAvailable = false`; it never degrades silently.
