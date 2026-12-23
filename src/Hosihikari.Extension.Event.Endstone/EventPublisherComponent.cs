@@ -97,7 +97,6 @@ public sealed class EventPublisherComponent : ICarrierComponent
     private readonly Dictionary<long, string> _lastDamageTypes = [];
     private readonly Lock _pendingGate = new();
     private readonly Dictionary<ItemFrameKey, ItemFramePending> _itemFramePending = [];
-    private readonly Dictionary<ItemFrameKey, ItemFramePending> _itemFrameBreaks = [];
     private readonly Dictionary<ArmorStandKey, EndstoneItemStackSnapshot[]> _armorStandPending = [];
     private IEventBus? _bus;
     private BindingScope? _scope;
@@ -150,7 +149,6 @@ public sealed class EventPublisherComponent : ICarrierComponent
         lock (_pendingGate)
         {
             _itemFramePending.Clear();
-            _itemFrameBreaks.Clear();
             _armorStandPending.Clear();
         }
 
@@ -596,7 +594,7 @@ public sealed class EventPublisherComponent : ICarrierComponent
                 itemType
             );
             if (
-                action == ContractInteractAction.RightClickBlock
+                action is ContractInteractAction.RightClickBlock or ContractInteractAction.LeftClickBlock
                 && TryFrameContainerType(block.Type, out var containerType)
             )
             {
@@ -1003,14 +1001,14 @@ public sealed class EventPublisherComponent : ICarrierComponent
                 facing,
                 before
             );
-            if (!TryAddPending(_itemFrameBreaks, key, pending))
+            if (!TryAddPending(_itemFramePending, key, pending))
             {
                 return;
             }
 
             ScheduleAfterTick(
-                () => PublishItemFrameBreakAfter(key),
-                () => RemovePending(_itemFrameBreaks, key),
+                () => PublishItemFrameAfter(key),
+                () => RemovePending(_itemFramePending, key),
                 "item frame break"
             );
         }
@@ -1020,21 +1018,12 @@ public sealed class EventPublisherComponent : ICarrierComponent
         }
     }
 
-    private void PublishItemFrameAfter(ItemFrameKey key) =>
-        PublishItemFramePending(_itemFramePending, key);
-
-    private void PublishItemFrameBreakAfter(ItemFrameKey key) =>
-        PublishItemFramePending(_itemFrameBreaks, key);
-
-    private void PublishItemFramePending(
-        Dictionary<ItemFrameKey, ItemFramePending> pendingMap,
-        ItemFrameKey key
-    )
+    private void PublishItemFrameAfter(ItemFrameKey key)
     {
         ItemFramePending? pending;
         lock (_pendingGate)
         {
-            pendingMap.Remove(key, out pending);
+            _itemFramePending.Remove(key, out pending);
         }
 
         if (pending is null)

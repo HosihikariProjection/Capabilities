@@ -437,7 +437,9 @@ the action enum and the slot are unit-tested against the shim's 120-byte record;
 trigger is verified end-to-end by Proton's Endstone smoke: a real chest open followed by a
 normal inventory transaction returning `NoError` publishes `Added`/`Removed` with the open
 container's coordinates and writes the expected container rows (59/59, three consecutive runs);
-the slot's live value is checked by Proton's slice 16 smoke. The
+the slot's live value is checked by Proton's slice 16 smoke: a chest transaction records `slot` 0
+and an armor-stand equip records `slot` 3 under its `minecraft:armor_stand` container metadata.
+The
 LeviLamina and self-hosted Bedrock adapters do not publish it yet; the contract is shipped
 ahead so consumers can subscribe and test against it.
 
@@ -458,14 +460,19 @@ on scheduling or read failure). An item frame is a block entity rather than an a
 `minecraft:frame` and `minecraft:item_frame` normalize to `minecraft:item_frame` (glow variants
 to `minecraft:glow_item_frame`), `ActorId`/`ActorRuntimeId` are `0`, `Slot` is `0`, `Amount` is
 normalized to `1`, and `Facing` maps the block state `facing_direction` (`0..5`) to
-`DOWN`/`UP`/`NORTH`/`SOUTH`/`WEST`/`EAST` (null when absent). Right-click block interactions
-snapshot the frame before the interaction and diff it after the next tick (placing or taking an
-item; rotating the frame leaves the item unchanged and publishes nothing), and a non-cancelled
-`BlockBreakEvent` on a non-empty frame publishes the item removal after the block entity is
-gone; pending captures are keyed per player and block coordinates, and native failures are
-logged and skipped. LL and self-hosted Bedrock do not publish this event yet. Both new contracts
-and the Endstone capture paths are compiled and unit-tested with fake bridges; Proton's slice 16
-live smoke is the live verification.
+`DOWN`/`UP`/`NORTH`/`SOUTH`/`WEST`/`EAST` (null when absent). Right-click and left-click
+(punch/start-break) interactions with the frame snapshot it before the interaction and diff it
+after the next tick, so placing an item, taking one with an empty-hand punch, and swapping an
+item publish `Added`/`Removed`, while rotating the frame leaves the item unchanged and publishes
+nothing; a non-cancelled `BlockBreakEvent` on a non-empty frame publishes the item removal after
+the block entity is gone. Interaction and break captures share one per-player, per-block pending
+map (so a frame broken during the same tick as a `LeftClickBlock` publishes one removal rather
+than two), and native failures are logged and skipped. LL and self-hosted Bedrock do not publish
+this event yet. Both new contracts and the Endstone capture paths are compiled and unit-tested
+with fake bridges; Proton's slice 16 smoke verified live the armor-stand equip (`Added`, slot 3),
+item-frame placement (`Added`, slot 0, `Amount` 1, `Facing` `WEST` from `facing_direction`),
+rotation (no event), and frame break removal (`Removed` with the same slot and facing), while
+armor-stand destruction and a frame's supporting-block break are not captured yet.
 
 An unavailable capability throws `CarrierCapabilityUnavailableException` from its entry point
 and reports `IsAvailable = false`; it never degrades silently.

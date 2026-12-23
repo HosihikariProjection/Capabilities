@@ -4376,6 +4376,34 @@ Check(
         "an item frame rotation publishes nothing",
         entityBus.Published.Count == 0
     );
+
+    entityBus.Published.Clear();
+    entityService.PublishItemFrameChange(
+        new NamedPlayerView("Alex", "xuid-alex"),
+        "Overworld",
+        4,
+        70,
+        9,
+        "minecraft:item_frame",
+        "NORTH",
+        new("minecraft:stone", 1),
+        EndstoneItemStackSnapshot.Empty
+    );
+    var takeEvents = entityBus.Published.OfType<EntityContainerTransactionEvent>().ToArray();
+    Check(
+        "an item frame punch take publishes the removed stack",
+        takeEvents is
+        [
+            {
+                ContainerType: "minecraft:item_frame",
+                Slot: 0,
+                ItemType: "minecraft:stone",
+                Amount: 1,
+                Action: ContainerTransactionAction.Removed,
+                Facing: "NORTH",
+            }
+        ]
+    );
 }
 
 _ = first;

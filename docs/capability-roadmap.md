@@ -15,7 +15,7 @@
 - **UI**：动作表单、消息表单、模态表单；动作表单元素 4 种（Header、Label、Divider、Button）；仅 LL 支持 `TryUpdate`。
 - **Abstractions**：`IPlayerView`（Name、Xuid、NativeView、SendMessage）；`CarrierCapabilityUnavailableException`。
 - **框架已有、不重复造**：`IPluginContext` 的配置、日志、数据目录、事件总线、插件服务注册表、载体服务出口；`IScheduler` 的线程池 `ScheduleOnce` / `SchedulePeriodic`。
-- **已有三载体**：Endstone 0.11.16、LeviLamina（Interop 26.60.14-r1）、自持 Bedrock 1.21.3；容器交易、容器库存增删、实体容器交易（盔甲架/物品展示框）与 `EntityDeathEvent` 实体元数据在 Endstone 已接线并单测（切片 16）。
+- **已有三载体**：Endstone 0.11.16、LeviLamina（Interop 26.60.14-r1）、自持 Bedrock 1.21.3；容器交易、容器库存增删、实体容器交易（盔甲架/物品展示框）与 `EntityDeathEvent` 实体元数据在 Endstone 已接线、单测并经 Proton 实机冒烟验证（切片 16：盔甲架装备 slot 3、展示框放入/旋转/破坏与 `Facing`、容器 slot、死亡实体元数据）。
 
 相对同生态的结论：
 
@@ -56,7 +56,7 @@
 - [~] **M1.2 背包、容器与物品事件载荷**
   - 新增 `InventoryOpen` / `InventoryClose` / `InventoryClick` / `CraftItem`（按载体拆分，先做三载体都有原生入口的部分）。
   - 扩展现有事件载荷：Drop/Pickup 带 ItemStack/Meta/槽位；`ContainerTransactionEvent` 增槽位、可取消/写回（需垫片）；玩家物品栏与容器区分。
-  - 已落地（2026-12-23 切片 16）：`ContainerTransactionEvent.Slot`（尾追加可选参数，默认 `-1`；Endstone 容器垫片记录 v2 / 120 字节在 offset 112 追加 action 的槽位）；新增观察态 `EntityContainerTransactionEvent`（`Player`、世界与方块坐标、`ActorType`/`ActorId`/`ActorRuntimeId`、归一化 `ContainerType`、`Slot`、`ItemType`/`Amount`、`Action`、可空 `Facing`）：Endstone 对盔甲架在实体交互前后按 6 槽（CoreProtect 顺序脚 0/腿 1/胸 2/头 3/主手 4/副手 5）做装备快照差分，对物品展示框（方块实体，非 actor；`ActorId`/`ActorRuntimeId` 为 0、`Slot` 为 0、`Amount` 恒为 1）在右键方块交互与破坏事件前后做快照差分并从方块状态 `facing_direction` 取朝向，旋转物品不产生事件（物品未变）；垫片新增 `hosihikari_endstone_item_frame_read`、`hosihikari_endstone_actor_equipment_read`、`hosihikari_endstone_entity_container_last_error`。LL 与自持 Bedrock 暂未发布该事件；可取消/写回与 Drop/Pickup 槽位、`Inventory*`/`CraftItem` 仍未做。
+  - 已落地（2026-12-23 切片 16）：`ContainerTransactionEvent.Slot`（尾追加可选参数，默认 `-1`；Endstone 容器垫片记录 v2 / 120 字节在 offset 112 追加 action 的槽位）；新增观察态 `EntityContainerTransactionEvent`（`Player`、世界与方块坐标、`ActorType`/`ActorId`/`ActorRuntimeId`、归一化 `ContainerType`、`Slot`、`ItemType`/`Amount`、`Action`、可空 `Facing`）：Endstone 对盔甲架在实体交互前后按 6 槽（CoreProtect 顺序脚 0/腿 1/胸 2/头 3/主手 4/副手 5）做装备快照差分，对物品展示框（方块实体，非 actor；`ActorId`/`ActorRuntimeId` 为 0、`Slot` 为 0、`Amount` 恒为 1）在右键/左键（punch）方块交互与破坏事件前后做快照差分并从方块状态 `facing_direction` 取朝向，交互与破坏共用按玩家+方块的 pending 去重，旋转物品不产生事件（物品未变）；垫片新增 `hosihikari_endstone_item_frame_read`、`hosihikari_endstone_actor_equipment_read`、`hosihikari_endstone_entity_container_last_error`。Proton 实机冒烟已验证盔甲架装备（`Added` slot 3）、展示框放入/旋转/破坏（`Facing=WEST`）、容器 slot 0/3 与死亡实体元数据；盔甲架破坏与展示框依附方块移除尚未覆盖。LL 与自持 Bedrock 暂未发布该事件；可取消/写回与 Drop/Pickup 槽位、`Inventory*`/`CraftItem` 仍未做。
 - [ ] **M1.3 实体、方块、世界与服务器事件**
   - 实体：`EntitySpawn`、`EntityRemove`、`EntityExplode`、`EntityKnockback`、`EntityTeleport`。
   - 方块：`BlockCook`、`BlockGrow`、`BlockForm`、`BlockExplode`、`BlockPistonExtend/Retract`、`LeavesDecay`。
