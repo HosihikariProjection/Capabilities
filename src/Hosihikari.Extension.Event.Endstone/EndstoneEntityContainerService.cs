@@ -1,6 +1,7 @@
 using Hosihikari.Extension.Abstractions;
 using ContractContainerAction = Hosihikari.Extension.Event.ContainerTransactionAction;
 using ContractEntityContainer = Hosihikari.Extension.Event.EntityContainerTransactionEvent;
+using ContractEquipmentSnapshot = Hosihikari.Extension.Event.EntityEquipmentSnapshot;
 
 namespace Hosihikari.Extension.Event.Endstone;
 
@@ -192,6 +193,25 @@ internal sealed class EndstoneEntityContainerService
                 )
             );
         }
+    }
+
+    /// <summary>Builds the occupied-slot equipment list carried by a death event.</summary>
+    internal static IReadOnlyList<ContractEquipmentSnapshot> BuildEquipmentSnapshot(
+        IReadOnlyList<EndstoneItemStackSnapshot> slots
+    )
+    {
+        var equipment = new List<ContractEquipmentSnapshot>();
+        for (var slot = 0; slot < slots.Count; slot++)
+        {
+            if (slots[slot].HasItem)
+            {
+                equipment.Add(
+                    new ContractEquipmentSnapshot(slot, slots[slot].ItemType, slots[slot].Amount)
+                );
+            }
+        }
+
+        return equipment;
     }
 
     /// <summary>Diffs two same-sized container snapshots into net stack changes.</summary>

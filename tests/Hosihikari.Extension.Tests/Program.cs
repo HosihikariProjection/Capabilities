@@ -200,6 +200,7 @@ Check("death defaults the new payload fields", mobDeath.KillerEntityType == stri
         && mobDeath.EntityId == 0
         && mobDeath.CustomName == string.Empty
         && !mobDeath.CustomNameVisible
+        && mobDeath.Equipment.Count == 0
 );
 var deathMessageParameters = new List<string> { "Alex", "minecraft:zombie" };
 var attributedDeath = new EntityDeathEvent(
@@ -266,6 +267,33 @@ Check(
     namedDeath.EntityId == 987654
         && namedDeath.CustomName == "OldZombie"
         && namedDeath.CustomNameVisible
+);
+var equipment = new List<EntityEquipmentSnapshot>
+{
+    new(0, "minecraft:diamond_boots", 1),
+    new(3, "minecraft:iron_helmet", 1),
+};
+var armoredStandDeath = new EntityDeathEvent(
+    "minecraft:armor_stand",
+    null,
+    null,
+    "",
+    "Overworld",
+    1,
+    2,
+    3,
+    entityId: 42,
+    customName: "Display",
+    equipment: equipment
+);
+equipment.Clear();
+Check(
+    "death copies the armor-stand equipment snapshot in slot order",
+    armoredStandDeath.Equipment is
+    [
+        { Slot: 0, ItemType: "minecraft:diamond_boots", Amount: 1 },
+        { Slot: 3, ItemType: "minecraft:iron_helmet", Amount: 1 },
+    ]
 );
 Check(
     "death normalizes a null custom name",
@@ -4402,6 +4430,26 @@ Check(
                 Action: ContainerTransactionAction.Removed,
                 Facing: "NORTH",
             }
+        ]
+    );
+
+    var deathSlots = new EndstoneItemStackSnapshot[]
+    {
+        new("minecraft:diamond_boots", 1),
+        EndstoneItemStackSnapshot.Empty,
+        EndstoneItemStackSnapshot.Empty,
+        new("minecraft:iron_helmet", 1),
+        EndstoneItemStackSnapshot.Empty,
+        new("minecraft:dirt", 5),
+    };
+    var deathEquipment = EndstoneEntityContainerService.BuildEquipmentSnapshot(deathSlots);
+    Check(
+        "armor stand death equipment lists only occupied slots in order",
+        deathEquipment is
+        [
+            { Slot: 0, ItemType: "minecraft:diamond_boots", Amount: 1 },
+            { Slot: 3, ItemType: "minecraft:iron_helmet", Amount: 1 },
+            { Slot: 5, ItemType: "minecraft:dirt", Amount: 5 },
         ]
     );
 }
