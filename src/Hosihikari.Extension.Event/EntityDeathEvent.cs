@@ -14,7 +14,10 @@ namespace Hosihikari.Extension.Event;
 /// projectile shooter is still visible when the killer is not a player.
 /// <see cref="EntityId"/>, <see cref="CustomName"/> and <see cref="CustomNameVisible"/> describe
 /// the dead actor itself; carriers that cannot expose them leave the defaults (<c>0</c>, empty,
-/// <see langword="false"/>).
+/// <see langword="false"/>). <see cref="Equipment"/> lists the occupied equipment slots the
+/// carrier observed at death (CoreProtect armor-stand order: feet <c>0</c> through off hand
+/// <c>5</c>); Endstone fills it for armor stands, while the other carriers and non-armor-stand
+/// deaths leave it empty.
 /// <para>
 /// Death events are observation-only on every current carrier: Endstone's
 /// <c>ActorDeathEvent</c>/<c>PlayerDeathEvent</c>, LeviLamina's <c>MobDieEvent</c>/<c>PlayerDieEvent</c>
@@ -41,7 +44,8 @@ public sealed class EntityDeathEvent : ExtensionEvent
         IReadOnlyList<string>? deathMessageParameters = null,
         long entityId = 0,
         string? customName = null,
-        bool customNameVisible = false
+        bool customNameVisible = false,
+        IReadOnlyList<EntityEquipmentSnapshot>? equipment = null
     )
     {
         EntityType = entityType ?? throw new ArgumentNullException(nameof(entityType));
@@ -62,6 +66,12 @@ public sealed class EntityDeathEvent : ExtensionEvent
         EntityId = entityId;
         CustomName = customName ?? string.Empty;
         CustomNameVisible = customNameVisible;
+        Equipment =
+            equipment is { Count: > 0 }
+                ? new ReadOnlyCollection<EntityEquipmentSnapshot>(
+                    new List<EntityEquipmentSnapshot>(equipment)
+                )
+                : Array.Empty<EntityEquipmentSnapshot>();
     }
 
     /// <summary>The dead entity's type identifier, for example <c>minecraft:zombie</c>.</summary>
@@ -151,4 +161,16 @@ public sealed class EntityDeathEvent : ExtensionEvent
     /// LeviLamina and the self-hosted Bedrock carrier leave it <see langword="false"/>.
     /// </remarks>
     public bool CustomNameVisible { get; }
+
+    /// <summary>
+    /// The occupied equipment slots the carrier observed at death, ordered by slot; empty when
+    /// the carrier reported none or does not expose equipment.
+    /// </summary>
+    /// <remarks>
+    /// Endstone snapshots the six armor-stand equipment slots in CoreProtect order (feet
+    /// <c>0</c>, legs <c>1</c>, chest <c>2</c>, head <c>3</c>, main hand <c>4</c>, off hand
+    /// <c>5</c>) when an armor stand dies or is removed; LeviLamina and the self-hosted Bedrock
+    /// carrier leave the list empty.
+    /// </remarks>
+    public IReadOnlyList<EntityEquipmentSnapshot> Equipment { get; }
 }

@@ -14,6 +14,7 @@ using ContractDamage = Hosihikari.Extension.Event.EntityDamageEvent;
 using ContractDeath = Hosihikari.Extension.Event.EntityDeathEvent;
 using ContractDropItem = Hosihikari.Extension.Event.PlayerDropItemEvent;
 using ContractEntityContainer = Hosihikari.Extension.Event.EntityContainerTransactionEvent;
+using ContractEquipmentSnapshot = Hosihikari.Extension.Event.EntityEquipmentSnapshot;
 using ContractGameMode = Hosihikari.Extension.Event.GameMode;
 using ContractGameModeChange = Hosihikari.Extension.Event.PlayerGameModeChangeEvent;
 using ContractInteract = Hosihikari.Extension.Event.PlayerInteractEvent;
@@ -1442,8 +1443,20 @@ public sealed class EventPublisherComponent : ICarrierComponent
 
         var id = actor.Id;
         _lastDamageTypes.Remove(id, out var damageType);
+        if (IsPlayer(actor))
+        {
+            return;
+        }
+
         var mob = actor.AsMob();
-        if (mob is null || mob.Health > 0 || IsPlayer(actor))
+        if (mob is not null)
+        {
+            if (mob.Health > 0)
+            {
+                return;
+            }
+        }
+        else if (actor.Type != ArmorStandActorType)
         {
             return;
         }
@@ -1468,6 +1481,7 @@ public sealed class EventPublisherComponent : ICarrierComponent
         var attribution = ReadDeathAttribution(source);
         var (world, x, y, z) = ReadPosition(actor);
         var metadata = ReadDeathMetadata(actor);
+        var equipment = ReadDeathEquipment(actor);
         _bus?.Publish(
             new ContractDeath(
                 actor.Type,
@@ -1482,9 +1496,42 @@ public sealed class EventPublisherComponent : ICarrierComponent
                 attribution.KillerEntityId,
                 entityId: metadata.EntityId,
                 customName: metadata.CustomName,
-                customNameVisible: metadata.CustomNameVisible
+                customNameVisible: metadata.CustomNameVisible,
+                equipment: equipment
             )
         );
+    }
+
+    private IReadOnlyList<ContractEquipmentSnapshot> ReadDeathEquipment(Actor? actor)
+    {
+        if (actor is null || actor.Type != ArmorStandActorType)
+        {
+            return Array.Empty<ContractEquipmentSnapshot>();
+        }
+
+        var service = _entityContainerService;
+        if (service is null)
+        {
+            return Array.Empty<ContractEquipmentSnapshot>();
+        }
+
+        try
+        {
+            if (!service.TryReadArmorStand(actor.Handle, out var slots))
+            {
+                return Array.Empty<ContractEquipmentSnapshot>();
+            }
+
+            return EndstoneEntityContainerService.BuildEquipmentSnapshot(slots);
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogWarning(
+                exception,
+                "The armor stand equipment at death could not be read."
+            );
+            return Array.Empty<ContractEquipmentSnapshot>();
+        }
     }
 
     private bool IsPlayer(Actor actor) =>
