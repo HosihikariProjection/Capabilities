@@ -208,9 +208,14 @@ edit-face fallback) and `PacketReceiveEvent` (id 56 `BlockActorData`,
 `hosihikari_endstone_sign_edit_packet`, four NUL-terminated UTF-8 lines of the edited face and
 `HosihikariSignEditInfo`), resolving the player from the receive event and the world from the
 player's dimension. The Idiomatic `Signs.TryRead`/`SignText` helper reads both faces through
-`hosihikari_endstone_sign_read`. These additions are compiled and unit-tested (fake bridges and
+`hosihikari_endstone_sign_read`, and `Signs.TryWrite` replaces all four lines of both faces in one
+call through `hosihikari_endstone_sign_write` (8 NUL-terminated UTF-8 lines, empty rows clear,
+non-sign blocks return false); writes update the sign block entity text and notify it through the
+vanilla block-actor change path. These additions are compiled and unit-tested (fake bridges and
 decode/classification helpers); Proton's slice 15 live smoke passed 97/97 against the deployed
-payload carrying the new shim exports, including shear/leash classification and sign read/edit.
+payload carrying the new shim exports, including shear/leash classification and sign read/edit,
+and slice 18's live smoke passed 115/115 against the rebuilt payload including `Signs.TryWrite`
+double-face rollback/restore and a preserved opposite face.
 
 The Endstone event publisher also registers `PlayerCommandEvent` through the Idiomatic
 `Event.AsPlayerCommand()` wrapper (`Player` / writable `Command` / `IsCancelled` / `Cancel`).
