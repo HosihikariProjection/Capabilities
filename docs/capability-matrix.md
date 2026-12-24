@@ -215,7 +215,18 @@ vanilla block-actor change path. These additions are compiled and unit-tested (f
 decode/classification helpers); Proton's slice 15 live smoke passed 97/97 against the deployed
 payload carrying the new shim exports, including shear/leash classification and sign read/edit,
 and slice 18's live smoke passed 115/115 against the rebuilt payload including `Signs.TryWrite`
-double-face rollback/restore and a preserved opposite face.
+double-face rollback/restore and a preserved opposite face. The same helpers carry the sign's
+decoration through `hosihikari_endstone_sign_read_decoration` and
+`hosihikari_endstone_sign_write_decoration` (a 12-byte `HosihikariSignDecoration` record: front/back
+24-bit RGB text colors, front/back glow flags and the waxed flag; the default read is black, no
+glow, unwaxed): `SignText` exposes `Decoration` and forwarding `FrontColor`/`BackColor`/
+`FrontGlowing`/`BackGlowing`/`Waxed`, the six-argument `Signs.TryWrite` still writes text only and
+preserves the existing decoration, and the seven-argument overload writes text and decoration
+together. Bedrock's float `mce::Color` channels are converted by clamping and rounding to
+`0xRRGGBB` on read and normalized back with alpha 1 on write. Proton's slice 21 live smoke
+passed 125/125 against the rebuilt payload: dye/glow-ink/honeycomb edits read their decoration
+(`#B02E26`, front glow, waxed), `a:sign` rollback and restore carried text and decoration, and
+the slice 18 text-only rollback regression still passed.
 
 The Endstone event publisher also registers `PlayerCommandEvent` through the Idiomatic
 `Event.AsPlayerCommand()` wrapper (`Player` / writable `Command` / `IsCancelled` / `Cancel`).
