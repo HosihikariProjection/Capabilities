@@ -146,7 +146,9 @@ internal sealed class EndstoneInventoryService
         var containerType = hasBlock
             ? _resolveContainerType(record.World, x, y, z) ?? string.Empty
             : string.Empty;
-        var entityId = hasBlock ? 0 : record.EntityId;
+        // Negative legacy container types are player-owned screens (INVENTORY, NONE), not
+        // entity containers; BDS still reports the player's unique id in the owner slot.
+        var entityId = hasBlock || record.ContainerTypeId < 0 ? 0 : record.EntityId;
         var key = PlayerKey(record);
         lock (_gate)
         {

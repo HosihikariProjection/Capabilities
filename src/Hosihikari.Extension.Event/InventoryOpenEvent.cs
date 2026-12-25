@@ -9,8 +9,10 @@ namespace Hosihikari.Extension.Event;
 /// block and <see cref="ContainerType"/> is its block identifier (for example
 /// <c>minecraft:chest</c>) when the carrier could resolve it. For an entity container the
 /// coordinates are zero, <see cref="EntityId"/> is the entity's unique id and the container type
-/// stays empty. On this line Endstone publishes the event from the BDS opened-container gameplay
-/// event; LeviLamina and the self-hosted Bedrock carrier do not publish it yet.
+/// stays empty. The player's own inventory screen has zero coordinates, no block and zero
+/// <see cref="EntityId"/>. On this line Endstone publishes the event from the BDS
+/// opened-container gameplay event; LeviLamina and the self-hosted Bedrock carrier do not
+/// publish it yet.
 /// </remarks>
 public sealed class InventoryOpenEvent : ExtensionEvent
 {
@@ -60,6 +62,9 @@ public sealed class InventoryOpenEvent : ExtensionEvent
     /// </summary>
     public string ContainerType { get; }
 
-    /// <summary>The opened entity container's unique id, or <c>0</c> for a block container or when unknown.</summary>
+    /// <summary>
+    /// The opened entity container's unique id, or <c>0</c> for a block container, the player's
+    /// own inventory screen, or when unknown.
+    /// </summary>
     public long EntityId { get; }
 }

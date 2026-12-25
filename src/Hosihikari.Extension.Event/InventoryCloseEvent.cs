@@ -61,7 +61,7 @@ public sealed class InventoryCloseEvent : ExtensionEvent
 
     /// <summary>
     /// The closed entity container's unique id remembered from the open, or <c>0</c> when
-    /// unknown or for a block container.
+    /// unknown or for a block container or the player's own inventory screen.
     /// </summary>
     public long EntityId { get; }
 }
