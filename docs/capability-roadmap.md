@@ -8,7 +8,7 @@
 
 已落地的跨载体能力：
 
-- **Event**：24 个契约（PlayerJoin、PlayerLeave、PlayerChat、PlayerCommand、PlayerInteract、PlayerInteractActor、PlayerInteractActorAfter、PlayerSignEdit、BlockBreak、BlockPlace、PlayerDropItem、PlayerPickupItem、EntityDeath、EntityDamage、PlayerRespawn、PlayerGameModeChange、PlayerKick、PlayerLogin、PlayerMove、PlayerTeleport、PlayerItemHeld、PlayerItemConsume、ContainerTransaction、EntityContainerTransaction）；事件总线由框架 `IEventBus` 提供优先级、`Monitor` 与 `Publish`。
+- **Event**：28 个契约（PlayerJoin、PlayerLeave、PlayerChat、PlayerCommand、PlayerInteract、PlayerInteractActor、PlayerInteractActorAfter、PlayerSignEdit、BlockBreak、BlockPlace、PlayerDropItem、PlayerPickupItem、EntityDeath、EntityDamage、PlayerRespawn、PlayerGameModeChange、PlayerKick、PlayerLogin、PlayerMove、PlayerTeleport、PlayerItemHeld、PlayerItemConsume、ContainerTransaction、EntityContainerTransaction、InventoryOpen、InventoryClose、InventoryClick、CraftItem）；事件总线由框架 `IEventBus` 提供优先级、`Monitor` 与 `Publish`。
 - **Command**：5 种参数类型（Integer、Float、Boolean、String、Message）；注册/派发/回复与命令定义校验。
 - **Async**：主线程 `Post` / `RunAsync(Action)` / `SwitchToServerThread`，以及载体安装的服务端线程同步上下文。
 - **Hook**：按优先级链安装/摘除原生 detour（`IHookService` / `IHook`），Endstone、LeviLamina、自持 Bedrock 适配器。
@@ -58,6 +58,11 @@
   - 新增 `InventoryOpen` / `InventoryClose` / `InventoryClick` / `CraftItem`（按载体拆分，先做三载体都有原生入口的部分）。
   - 扩展现有事件载荷：Drop/Pickup 带 ItemStack/Meta/槽位；`ContainerTransactionEvent` 增槽位、可取消/写回（需垫片）；玩家物品栏与容器区分。
   - 已落地（2026-12-23 切片 16）：`ContainerTransactionEvent.Slot`（尾追加可选参数，默认 `-1`；Endstone 容器垫片记录 v2 / 120 字节在 offset 112 追加 action 的槽位）；新增观察态 `EntityContainerTransactionEvent`（`Player`、世界与方块坐标、`ActorType`/`ActorId`/`ActorRuntimeId`、归一化 `ContainerType`、`Slot`、`ItemType`/`Amount`、`Action`、可空 `Facing`）：Endstone 对盔甲架在实体交互前后按 6 槽（CoreProtect 顺序脚 0/腿 1/胸 2/头 3/主手 4/副手 5）做装备快照差分，对物品展示框（方块实体，非 actor；`ActorId`/`ActorRuntimeId` 为 0、`Slot` 为 0、`Amount` 恒为 1）在右键/左键（punch）方块交互与破坏事件前后做快照差分并从方块状态 `facing_direction` 取朝向，交互与破坏共用按玩家+方块的 pending 去重，旋转物品不产生事件（物品未变）；垫片新增 `hosihikari_endstone_item_frame_read`、`hosihikari_endstone_actor_equipment_read`、`hosihikari_endstone_entity_container_last_error`。Proton 实机冒烟已验证盔甲架装备（`Added` slot 3）、展示框放入/punch 取出/旋转/破坏（`Facing=WEST`）、容器 slot 0/3 与死亡实体元数据；盔甲架破坏与展示框依附方块移除尚未覆盖。LL 与自持 Bedrock 暂未发布该事件；可取消/写回与 Drop/Pickup 槽位、`Inventory*`/`CraftItem` 仍未做。
+  - 已落地（2026-12-25 第一批，Capabilities 侧）：
+    - 新增不可变 `ItemMetaSnapshot`（`Data`、`DisplayName`、`Lore` 只读拷贝，`Empty`）；`PlayerDropItemEvent`/`PlayerPickupItemEvent` 构造末尾追加可选参数 `meta`/`slot`（默认 `Empty`/`-1`），`ContainerTransactionEvent` 追加可选 `playerSlot`/`meta`（默认 `-1`/`Empty`）。Endstone 适配器从 `ItemStack.Data`/`ItemMeta`（owned 克隆，读取后释放）填 Drop/Pickup 的 `Meta`，槽位 `-1`；LL 拾取从 `ItemStackBase` 的 `getAuxValue()`/`getCustomName()`/`getCustomLore()` 填 `Meta`，`favoredSlot()` 指针读出非负目标槽提示（无效归一 `-1`），LL 仍无 Drop；自持 Bedrock 事件桥升 v6（488 字节，尾部追加 `item_data`/`item_slot`/`item_display_name`/`item_lore`，lore 为 JSON 字符串数组，v5 仍接受并回退默认）。
+    - 新增四个观察态契约：`InventoryOpenEvent`、`InventoryCloseEvent`、`InventoryClickEvent`（玩家物品栏逐槽变化，非原始点击包）、`CraftItemEvent`；Endstone 适配器经新 `EndstoneInventoryService` / `EndstoneInventoryBridge`（shim 导出 `hosihikari_endstone_inventory_attach/_detach/_last_error`，记录 v1 / 152 字节）接入，按玩家 name/xuid 记住最近 open 容器供 close 使用，方块容器 `ContainerType` 走现有方块查询、实体容器带 `EntityId`，槽位为负/未知 kind/回调异常均记日志吞掉，旧 shim 缺导出时软失败不影响既有事件。Endstone 垫片导出与运行时冒烟待 generator 会话落地。
+    - Endstone 容器桥兼容 v3（160 字节，尾部追加 `player_slot`/`item_data`/`item_display_name`/`item_lore`），v2（120 字节）仍接受并回退 `PlayerSlot=-1`/空 Meta；Proton 实机验证待载荷同步。
+    - 契约、适配器、单测已完成，Capabilities CI 验证中；`ContainerTransactionEvent` 可取消/写回与事务级动作列表留待 M1.2-b。
 - [ ] **M1.3 实体、方块、世界与服务器事件**
   - 实体：`EntitySpawn`、`EntityRemove`、`EntityExplode`、`EntityKnockback`、`EntityTeleport`。
   - 方块：`BlockCook`、`BlockGrow`、`BlockForm`、`BlockExplode`、`BlockPistonExtend/Retract`、`LeavesDecay`。

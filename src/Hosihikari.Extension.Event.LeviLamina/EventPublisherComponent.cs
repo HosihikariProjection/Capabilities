@@ -63,7 +63,8 @@ namespace Hosihikari.Extension.Event.LeviLamina;
 /// <c>PlayerInteractBlockEvent</c> feeds <c>PlayerInteractEvent</c> as
 /// <c>RightClickBlock</c>; <c>MobDieEvent</c> and <c>PlayerDieEvent</c> feed
 /// <c>EntityDeathEvent</c>; <c>PlayerPickUpItemEvent</c> feeds
-/// <c>PlayerPickupItemEvent</c>; <c>PlayerRespawnEvent</c> feeds <c>PlayerRespawnEvent</c>;
+/// <c>PlayerPickupItemEvent</c> (with the projected stack's data, custom name, lore and the
+/// favored slot hint); <c>PlayerRespawnEvent</c> feeds <c>PlayerRespawnEvent</c>;
 /// and <c>ActorHurtEvent</c> feeds <c>EntityDamageEvent</c> with the native damage reference
 /// written back and cancellation forwarded to the loader's cancellable hook.
 /// <c>PlayerDropItemEvent</c> has no loader event on this line.
@@ -568,6 +569,23 @@ public sealed class EventPublisherComponent : ICarrierComponent
             amount = Marshal.ReadInt32(countPointer);
         }
 
+        var displayName = item.getCustomName();
+        var meta = new ItemMetaSnapshot(
+            item.getAuxValue(),
+            displayName.Length == 0 ? null : displayName,
+            item.getCustomLore()
+        );
+        // `favoredSlot()` addresses the event's int; it is a destination hint, not the final slot.
+        var slot = -1;
+        if (pickup.favoredSlot() is { } slotPointer && slotPointer != 0)
+        {
+            var favored = Marshal.ReadInt32(slotPointer);
+            if (favored >= 0)
+            {
+                slot = favored;
+            }
+        }
+
         var (world, x, y, z) = ReadPosition(player.AsActor());
         var contract = new ContractPickupItem(
             new LeviLaminaPlayerView(player),
@@ -576,7 +594,9 @@ public sealed class EventPublisherComponent : ICarrierComponent
             y,
             z,
             itemType,
-            amount
+            amount,
+            meta,
+            slot
         );
         bus.Publish(contract);
         if (contract.IsCancelled)

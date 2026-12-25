@@ -53,7 +53,7 @@ action forms with header/label/divider elements, message forms and modal forms o
 carriers, sent through an `IFormHandle` that updates only on LeviLamina; the self-hosted carrier
 would build form JSON over the packet surface. Player views also carry `SendMessage(string)` for
 a plain chat line across Endstone, LeviLamina and self-hosted Bedrock; it is a default member on
-`IPlayerView`, so existing custom views keep compiling and fail loudly unless overridden. Entity-owned container transactions (armor stands and item frames), block-container slot metadata and dead-actor name metadata are exposed on Endstone; LeviLamina and self-hosted Bedrock keep the contract defaults for fields their carriers cannot report. See
+`IPlayerView`, so existing custom views keep compiling and fail loudly unless overridden. Entity-owned container transactions (armor stands and item frames), block-container slot metadata and dead-actor name metadata are exposed on Endstone; drop and pickup contracts carry item metadata (`ItemMetaSnapshot`) and slot hints, and Endstone publishes observation-only `InventoryOpenEvent`/`InventoryCloseEvent`/`InventoryClickEvent`/`CraftItemEvent` through the shim's inventory bridge (container transactions also carry the paired player slot and item metadata from container-bridge version 3); LeviLamina and self-hosted Bedrock keep the contract defaults for fields their carriers cannot report. See
 [docs/capability-matrix.md](docs/capability-matrix.md); gaps and milestones are tracked in
 [docs/capability-roadmap.md](docs/capability-roadmap.md).
 

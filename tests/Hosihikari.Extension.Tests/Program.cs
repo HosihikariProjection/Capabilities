@@ -362,6 +362,10 @@ Check(
 );
 Check("drop item keeps its type", dropItem.ItemType == "minecraft:stone");
 Check("drop item keeps its amount", dropItem.Amount == 12);
+Check(
+    "drop item defaults meta and slot",
+    ReferenceEquals(dropItem.Meta, ItemMetaSnapshot.Empty) && dropItem.Slot == -1
+);
 Check("drop item starts uncancelled", !dropItem.IsCancelled);
 dropItem.Cancel();
 Check("drop item cancels", dropItem.IsCancelled);
@@ -401,6 +405,10 @@ Check(
 );
 Check("pickup item keeps its type", pickupItem.ItemType == "minecraft:diamond");
 Check("pickup item keeps its amount", pickupItem.Amount == 3);
+Check(
+    "pickup item defaults meta and slot",
+    ReferenceEquals(pickupItem.Meta, ItemMetaSnapshot.Empty) && pickupItem.Slot == -1
+);
 Check("pickup item starts uncancelled", !pickupItem.IsCancelled);
 pickupItem.Cancel();
 Check("pickup item cancels", pickupItem.IsCancelled);
@@ -421,6 +429,216 @@ Check(
     Throws<ArgumentNullException>(() =>
         new PlayerPickupItemEvent(new FakePlayer(), "w", 0, 0, 0, null!, 1)
     )
+);
+
+var metaLoreSource = new List<string> { "Line one", "Line two" };
+var itemMeta = new ItemMetaSnapshot(7, "Enchanted Sword", metaLoreSource);
+metaLoreSource.Add("Mutated later");
+Check("item meta keeps its data", itemMeta.Data == 7);
+Check("item meta keeps its display name", itemMeta.DisplayName == "Enchanted Sword");
+Check(
+    "item meta copies its lore",
+    itemMeta.Lore is ["Line one", "Line two"]
+        && ((ICollection<string>)itemMeta.Lore).IsReadOnly
+);
+Check("item meta rejects lore mutation", Throws<NotSupportedException>(() => ((IList<string>)itemMeta.Lore)[0] = "x"));
+var emptyItemMeta = new ItemMetaSnapshot();
+Check(
+    "item meta defaults to empty values",
+    emptyItemMeta.Data == 0
+        && emptyItemMeta.DisplayName == string.Empty
+        && emptyItemMeta.Lore.Count == 0
+        && ItemMetaSnapshot.Empty.Lore.Count == 0
+);
+Check(
+    "a null display name and lore normalize to empty",
+    new ItemMetaSnapshot(2, null, null) is { Data: 2, DisplayName: "", Lore.Count: 0 }
+);
+
+var dropItemWithMeta = new PlayerDropItemEvent(
+    new FakePlayer(),
+    "minecraft:overworld",
+    1,
+    2,
+    3,
+    "minecraft:diamond_sword",
+    1,
+    itemMeta,
+    12
+);
+Check(
+    "drop item keeps explicit meta and slot",
+    ReferenceEquals(dropItemWithMeta.Meta, itemMeta) && dropItemWithMeta.Slot == 12
+);
+Check(
+    "drop item rejects a negative slot below unknown",
+    Throws<ArgumentOutOfRangeException>(() =>
+        new PlayerDropItemEvent(new FakePlayer(), "w", 0, 0, 0, "minecraft:stone", 1, null, -2)
+    )
+);
+var pickupItemWithMeta = new PlayerPickupItemEvent(
+    new FakePlayer(),
+    "minecraft:the_end",
+    1,
+    2,
+    3,
+    "minecraft:diamond_sword",
+    1,
+    itemMeta,
+    0
+);
+Check(
+    "pickup item keeps explicit meta and slot",
+    ReferenceEquals(pickupItemWithMeta.Meta, itemMeta) && pickupItemWithMeta.Slot == 0
+);
+Check(
+    "pickup item rejects a negative slot below unknown",
+    Throws<ArgumentOutOfRangeException>(() =>
+        new PlayerPickupItemEvent(new FakePlayer(), "w", 0, 0, 0, "minecraft:stone", 1, null, -2)
+    )
+);
+
+var inventoryOpenBlock = new InventoryOpenEvent(
+    new FakePlayer(),
+    "Overworld",
+    10,
+    64,
+    -3,
+    true,
+    "minecraft:chest"
+);
+Check(
+    "inventory open keeps a block container",
+    inventoryOpenBlock.Player.Name == "Steve"
+        && inventoryOpenBlock.World == "Overworld"
+        && inventoryOpenBlock is { X: 10, Y: 64, Z: -3, HasBlock: true, ContainerType: "minecraft:chest", EntityId: 0 }
+);
+var inventoryOpenEntity = new InventoryOpenEvent(
+    new FakePlayer(),
+    "Overworld",
+    10,
+    64,
+    -3,
+    false,
+    string.Empty,
+    4242
+);
+Check(
+    "inventory open zeroes coordinates for an entity container",
+    inventoryOpenEntity is { X: 0, Y: 0, Z: 0, HasBlock: false, ContainerType: "", EntityId: 4242 }
+);
+Check(
+    "inventory open validates its inputs",
+    Throws<ArgumentNullException>(() => new InventoryOpenEvent(null!, "w", 0, 0, 0, false, ""))
+        && Throws<ArgumentNullException>(() => new InventoryOpenEvent(new FakePlayer(), null!, 0, 0, 0, false, ""))
+        && Throws<ArgumentNullException>(() => new InventoryOpenEvent(new FakePlayer(), "w", 0, 0, 0, false, null!))
+);
+Check(
+    "inventory open is not cancellable",
+    !typeof(CancellableExtensionEvent).IsAssignableFrom(typeof(InventoryOpenEvent))
+);
+
+var inventoryClose = new InventoryCloseEvent(
+    new FakePlayer(),
+    "Overworld",
+    10,
+    64,
+    -3,
+    true,
+    "minecraft:chest"
+);
+Check(
+    "inventory close keeps the container fields",
+    inventoryClose.Player.Name == "Steve"
+        && inventoryClose is { World: "Overworld", X: 10, Y: 64, Z: -3, HasBlock: true, ContainerType: "minecraft:chest" }
+);
+Check(
+    "inventory close zeroes coordinates without a block",
+    new InventoryCloseEvent(new FakePlayer(), "Overworld", 10, 64, -3, false, "", 9)
+        is { X: 0, Y: 0, Z: 0, HasBlock: false, EntityId: 9 }
+);
+Check(
+    "inventory close validates its inputs",
+    Throws<ArgumentNullException>(() => new InventoryCloseEvent(null!, "w", 0, 0, 0, false, ""))
+        && Throws<ArgumentNullException>(() => new InventoryCloseEvent(new FakePlayer(), null!, 0, 0, 0, false, ""))
+        && Throws<ArgumentNullException>(() => new InventoryCloseEvent(new FakePlayer(), "w", 0, 0, 0, false, null!))
+);
+Check(
+    "inventory close is not cancellable",
+    !typeof(CancellableExtensionEvent).IsAssignableFrom(typeof(InventoryCloseEvent))
+);
+
+var inventoryClick = new InventoryClickEvent(
+    new FakePlayer(),
+    "Overworld",
+    5,
+    "minecraft:stone",
+    8,
+    "minecraft:diamond",
+    1,
+    true
+);
+Check(
+    "inventory click keeps its slot change",
+    inventoryClick.Player.Name == "Steve"
+        && inventoryClick is
+        {
+            World: "Overworld",
+            Slot: 5,
+            PreviousItemType: "minecraft:stone",
+            PreviousAmount: 8,
+            ItemType: "minecraft:diamond",
+            Amount: 1,
+            IsQuantityChangedOnly: true,
+        }
+);
+Check(
+    "inventory click defaults the quantity flag",
+    new InventoryClickEvent(new FakePlayer(), "w", 0, "", 0, "minecraft:dirt", 2)
+        is { IsQuantityChangedOnly: false, Slot: 0 }
+);
+Check(
+    "inventory click validates its inputs",
+    Throws<ArgumentOutOfRangeException>(() => new InventoryClickEvent(new FakePlayer(), "w", -1, "", 0, "", 0))
+        && Throws<ArgumentNullException>(() => new InventoryClickEvent(null!, "w", 0, "", 0, "", 0))
+        && Throws<ArgumentNullException>(() => new InventoryClickEvent(new FakePlayer(), null!, 0, "", 0, "", 0))
+        && Throws<ArgumentNullException>(() => new InventoryClickEvent(new FakePlayer(), "w", 0, null!, 0, "", 0))
+        && Throws<ArgumentNullException>(() => new InventoryClickEvent(new FakePlayer(), "w", 0, "", 0, null!, 0))
+);
+Check(
+    "inventory click is not cancellable",
+    !typeof(CancellableExtensionEvent).IsAssignableFrom(typeof(InventoryClickEvent))
+);
+
+var craftItem = new CraftItemEvent(
+    new FakePlayer(),
+    "Overworld",
+    3,
+    70,
+    4,
+    true,
+    "minecraft:oak_planks",
+    4
+);
+Check(
+    "craft item keeps its block and stack",
+    craftItem.Player.Name == "Steve"
+        && craftItem is { World: "Overworld", X: 3, Y: 70, Z: 4, HasBlock: true, ItemType: "minecraft:oak_planks", Amount: 4 }
+);
+Check(
+    "craft item zeroes coordinates without a block",
+    new CraftItemEvent(new FakePlayer(), "Overworld", 3, 70, 4, false, "minecraft:stick", 4)
+        is { X: 0, Y: 0, Z: 0, HasBlock: false }
+);
+Check(
+    "craft item validates its inputs",
+    Throws<ArgumentNullException>(() => new CraftItemEvent(null!, "w", 0, 0, 0, false, "", 0))
+        && Throws<ArgumentNullException>(() => new CraftItemEvent(new FakePlayer(), null!, 0, 0, 0, false, "", 0))
+        && Throws<ArgumentNullException>(() => new CraftItemEvent(new FakePlayer(), "w", 0, 0, 0, false, null!, 0))
+);
+Check(
+    "craft item is not cancellable",
+    !typeof(CancellableExtensionEvent).IsAssignableFrom(typeof(CraftItemEvent))
 );
 
 var interactActor = new PlayerInteractActorEvent(
@@ -1187,6 +1405,47 @@ Check("container transaction keeps its amount", containerAdded.Amount == 8);
 Check("container transaction keeps its action", containerAdded.Action == ContainerTransactionAction.Added);
 Check("container transaction keeps its container type", containerAdded.ContainerType == "minecraft:chest");
 Check("container transaction slot defaults to unknown", containerAdded.Slot == -1);
+Check(
+    "container transaction player slot and meta default to unknown and empty",
+    containerAdded.PlayerSlot == -1 && ReferenceEquals(containerAdded.Meta, ItemMetaSnapshot.Empty)
+);
+var containerWithPairing = new ContainerTransactionEvent(
+    new FakePlayer(),
+    "Overworld",
+    1,
+    2,
+    3,
+    "minecraft:stone",
+    2,
+    ContainerTransactionAction.Added,
+    "minecraft:chest",
+    4,
+    30,
+    itemMeta
+);
+Check(
+    "container transaction keeps the paired player slot and meta",
+    containerWithPairing.PlayerSlot == 30
+        && ReferenceEquals(containerWithPairing.Meta, itemMeta)
+);
+Check(
+    "container transaction rejects a negative player slot below unknown",
+    Throws<ArgumentOutOfRangeException>(() =>
+        new ContainerTransactionEvent(
+            new FakePlayer(),
+            "w",
+            0,
+            0,
+            0,
+            "minecraft:stone",
+            1,
+            ContainerTransactionAction.Added,
+            "minecraft:chest",
+            0,
+            -2
+        )
+    )
+);
 Check(
     "container transaction keeps an explicit slot",
     new ContainerTransactionEvent(
@@ -3213,7 +3472,7 @@ Check(
     }
 
     // Version 5 record layout and payload helpers.
-    Check("the Bedrock event record is 448 bytes", Marshal.SizeOf<NativeEvent>() == 448);
+    Check("the Bedrock event record is 488 bytes", Marshal.SizeOf<NativeEvent>() == 488);
     Check(
         "the Bedrock event v2 fields start at offset 96",
         Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.Killer)).ToInt32() == 96
@@ -3258,6 +3517,13 @@ Check(
             && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.DeathMessage)).ToInt32() == 416
             && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.DeathMessageParameters)).ToInt32()
                 == 432
+    );
+    Check(
+        "the Bedrock event v6 fields start at offset 448",
+        Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.ItemData)).ToInt32() == 448
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.ItemSlot)).ToInt32() == 452
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.ItemDisplayName)).ToInt32() == 456
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.ItemLore)).ToInt32() == 472
     );
     Check(
         "Bedrock block states parse bool/string/int values",
@@ -3817,7 +4083,52 @@ Check(
             && dropPublished is { World: "Overworld", X: 11, Y: 66, Z: 12 }
             && dropPublished.ItemType == "minecraft:diamond"
             && dropPublished.Amount == 3
+            && ReferenceEquals(dropPublished.Meta, ItemMetaSnapshot.Empty)
+            && dropPublished.Slot == -1
             && !dropEvent.Cancelled
+    );
+    var dropWithMetaEvent = new BedrockEvent
+    {
+        Kind = BedrockEventKind.PlayerDropItem,
+        Player = 0x5000,
+        Name = "Alex",
+        Xuid = "1",
+        World = "Overworld",
+        X = 11,
+        Y = 66,
+        Z = 12,
+        ItemType = "minecraft:diamond_sword",
+        Amount = 1,
+        ItemData = 5,
+        ItemDisplayName = "Lucky Blade",
+        ItemLore = "[\"Sharp\",\"Glowing\"]",
+    };
+    eventBridge.Emit(dropWithMetaEvent);
+    var dropWithMetaPublished = eventBus.Published.OfType<PlayerDropItemEvent>().Last();
+    Check(
+        "a Bedrock v6 drop publishes its item metadata",
+        dropWithMetaPublished.Meta is { Data: 5, DisplayName: "Lucky Blade" }
+            && dropWithMetaPublished.Meta.Lore is ["Sharp", "Glowing"]
+            && dropWithMetaPublished.Slot == -1
+    );
+    var malformedLoreDrop = new BedrockEvent
+    {
+        Kind = BedrockEventKind.PlayerDropItem,
+        Player = 0x5000,
+        Name = "Alex",
+        Xuid = "1",
+        World = "Overworld",
+        ItemType = "minecraft:diamond",
+        Amount = 1,
+        ItemData = 2,
+        ItemLore = "{\"not\":\"an array\"}",
+    };
+    eventBridge.Emit(malformedLoreDrop);
+    var malformedLorePublished = eventBus.Published.OfType<PlayerDropItemEvent>().Last();
+    Check(
+        "a malformed Bedrock item lore falls back to empty and is logged",
+        malformedLorePublished.Meta is { Data: 2, DisplayName: "", Lore.Count: 0 }
+            && eventLogs.Any(line => line.Contains("item lore", StringComparison.Ordinal))
     );
     using (eventBus.Subscribe<PlayerDropItemEvent>(contract => contract.Cancel()))
     {
@@ -3856,7 +4167,50 @@ Check(
             && pickupPublished is { World: "Overworld", X: 21, Y: 67, Z: 22 }
             && pickupPublished.ItemType == "minecraft:emerald"
             && pickupPublished.Amount == 2
+            && ReferenceEquals(pickupPublished.Meta, ItemMetaSnapshot.Empty)
+            && pickupPublished.Slot == -1
             && !pickupEvent.Cancelled
+    );
+    var pickupWithMetaEvent = new BedrockEvent
+    {
+        Kind = BedrockEventKind.PlayerPickupItem,
+        Player = 0x5000,
+        Name = "Alex",
+        Xuid = "1",
+        World = "Overworld",
+        X = 21,
+        Y = 67,
+        Z = 22,
+        ItemType = "minecraft:emerald",
+        Amount = 2,
+        ItemData = 1,
+        ItemSlot = 9,
+        ItemDisplayName = "Trade Gem",
+        ItemLore = "[\"Rare\"]",
+    };
+    eventBridge.Emit(pickupWithMetaEvent);
+    var pickupWithMetaPublished = eventBus.Published.OfType<PlayerPickupItemEvent>().Last();
+    Check(
+        "a Bedrock v6 pickup publishes its item metadata and favored slot",
+        pickupWithMetaPublished.Meta is { Data: 1, DisplayName: "Trade Gem" }
+            && pickupWithMetaPublished.Meta.Lore is ["Rare"]
+            && pickupWithMetaPublished.Slot == 9
+    );
+    var negativeSlotPickup = new BedrockEvent
+    {
+        Kind = BedrockEventKind.PlayerPickupItem,
+        Player = 0x5000,
+        Name = "Alex",
+        Xuid = "1",
+        World = "Overworld",
+        ItemType = "minecraft:emerald",
+        Amount = 1,
+        ItemSlot = -5,
+    };
+    eventBridge.Emit(negativeSlotPickup);
+    Check(
+        "a negative Bedrock pickup slot normalizes to unknown",
+        eventBus.Published.OfType<PlayerPickupItemEvent>().Last().Slot == -1
     );
     using (eventBus.Subscribe<PlayerPickupItemEvent>(contract => contract.Cancel()))
     {
@@ -4031,8 +4385,8 @@ Check(
 // Endstone container transactions: native record layout, decoding and contract publication.
 {
     Check(
-        "the Endstone container record is 120 bytes",
-        Marshal.SizeOf<NativeContainerEvent>() == 120
+        "the Endstone container record is 160 bytes",
+        Marshal.SizeOf<NativeContainerEvent>() == 160
     );
     Check(
         "the Endstone container fields keep their offsets",
@@ -4050,6 +4404,10 @@ Check(
             && Marshal.OffsetOf<NativeContainerEvent>(nameof(NativeContainerEvent.Amount)).ToInt32() == 104
             && Marshal.OffsetOf<NativeContainerEvent>(nameof(NativeContainerEvent.Action)).ToInt32() == 108
             && Marshal.OffsetOf<NativeContainerEvent>(nameof(NativeContainerEvent.Slot)).ToInt32() == 112
+            && Marshal.OffsetOf<NativeContainerEvent>(nameof(NativeContainerEvent.PlayerSlot)).ToInt32() == 116
+            && Marshal.OffsetOf<NativeContainerEvent>(nameof(NativeContainerEvent.ItemData)).ToInt32() == 120
+            && Marshal.OffsetOf<NativeContainerEvent>(nameof(NativeContainerEvent.DisplayName)).ToInt32() == 128
+            && Marshal.OffsetOf<NativeContainerEvent>(nameof(NativeContainerEvent.Lore)).ToInt32() == 144
     );
 
     var containerNameBytes = System.Text.Encoding.UTF8.GetBytes("Alex");
@@ -4118,6 +4476,55 @@ Check(
                         Slot: 4,
                     }
                     && decodedContainer.HasBlock
+                    && decodedContainer.PlayerSlot == -1
+                    && ReferenceEquals(decodedContainer.Meta, ItemMetaSnapshot.Empty)
+            );
+        }
+    }
+
+    var containerDisplayNameBytes = System.Text.Encoding.UTF8.GetBytes("Lucky Blade");
+    var containerLoreBytes = System.Text.Encoding.UTF8.GetBytes("[\"Line one\",\"Line two\"]");
+    var containerBadLoreBytes = System.Text.Encoding.UTF8.GetBytes("not json");
+    unsafe
+    {
+        fixed (byte* displayNamePointer = containerDisplayNameBytes)
+        fixed (byte* lorePointer = containerLoreBytes)
+        fixed (byte* badLorePointer = containerBadLoreBytes)
+        {
+            var nativeContainerV3 = new NativeContainerEvent
+            {
+                Size = (uint)sizeof(NativeContainerEvent),
+                Version = 3,
+                Player = 0x7000,
+                PlayerSlot = 21,
+                ItemData = 9,
+                Slot = 4,
+                DisplayName = new NativeContainerStringView
+                {
+                    Data = (nint)displayNamePointer,
+                    Size = (nuint)containerDisplayNameBytes.Length,
+                },
+                Lore = new NativeContainerStringView
+                {
+                    Data = (nint)lorePointer,
+                    Size = (nuint)containerLoreBytes.Length,
+                },
+            };
+            var decodedContainerV3 = EndstoneContainerBridge.Decode(nativeContainerV3);
+            Check(
+                "the Endstone container v3 record decodes the player slot and item meta",
+                decodedContainerV3.PlayerSlot == 21
+                    && decodedContainerV3.Meta is { Data: 9, DisplayName: "Lucky Blade" }
+                    && decodedContainerV3.Meta.Lore is ["Line one", "Line two"]
+            );
+            nativeContainerV3.Lore = new NativeContainerStringView
+            {
+                Data = (nint)badLorePointer,
+                Size = (nuint)containerBadLoreBytes.Length,
+            };
+            Check(
+                "a malformed Endstone container lore falls back to empty",
+                EndstoneContainerBridge.Decode(nativeContainerV3).Meta.Lore.Count == 0
             );
         }
     }
@@ -4185,6 +4592,33 @@ Check(
         {
             PlayerName = "Alex",
             PlayerXuid = "12345",
+            World = "Overworld",
+            ItemType = "minecraft:diamond_sword",
+            ContainerId = 6,
+            ContainerType = 0,
+            X = 1,
+            Y = 64,
+            Z = 2,
+            HasBlock = true,
+            Amount = 1,
+            Action = 0,
+            Slot = 4,
+            PlayerSlot = 21,
+            Meta = itemMeta,
+        }
+    );
+    var endstoneContainerPaired = containerBus.Published.OfType<ContainerTransactionEvent>().Last();
+    Check(
+        "an Endstone container v3 record publishes the paired player slot and item meta",
+        endstoneContainerPaired.PlayerSlot == 21
+            && ReferenceEquals(endstoneContainerPaired.Meta, itemMeta)
+    );
+
+    containerBridge.Emit(
+        new EndstoneContainerRecord
+        {
+            PlayerName = "Alex",
+            PlayerXuid = "12345",
             World = "Nether",
             ItemType = "minecraft:dirt",
             ContainerId = 8,
@@ -4237,7 +4671,8 @@ Check(
     Check(
         "an Endstone container event without a block uses zero coordinates",
         containerNoBlock.Player.Name == "Bob"
-            && containerNoBlock is { X: 0, Y: 0, Z: 0, ContainerType: "", Slot: -1 }
+            && containerNoBlock is { X: 0, Y: 0, Z: 0, ContainerType: "", Slot: -1, PlayerSlot: -1 }
+            && ReferenceEquals(containerNoBlock.Meta, ItemMetaSnapshot.Empty)
             && containerNoBlock.World == "TheEnd"
             && containerLookupCalls == 0
     );
@@ -4668,6 +5103,469 @@ Check(
     );
 }
 
+// Endstone inventory events: native record layout, decoding and contract publication.
+{
+    Check(
+        "the Endstone inventory record is 152 bytes",
+        Marshal.SizeOf<NativeInventoryEvent>() == 152
+    );
+    Check(
+        "the Endstone inventory fields keep their offsets",
+        Marshal.OffsetOf<NativeInventoryEvent>(nameof(NativeInventoryEvent.Player)).ToInt32() == 8
+            && Marshal.OffsetOf<NativeInventoryEvent>(nameof(NativeInventoryEvent.Kind)).ToInt32() == 16
+            && Marshal.OffsetOf<NativeInventoryEvent>(nameof(NativeInventoryEvent.X)).ToInt32() == 20
+            && Marshal.OffsetOf<NativeInventoryEvent>(nameof(NativeInventoryEvent.Y)).ToInt32() == 24
+            && Marshal.OffsetOf<NativeInventoryEvent>(nameof(NativeInventoryEvent.Z)).ToInt32() == 28
+            && Marshal.OffsetOf<NativeInventoryEvent>(nameof(NativeInventoryEvent.HasBlock)).ToInt32() == 32
+            && Marshal.OffsetOf<NativeInventoryEvent>(nameof(NativeInventoryEvent.ContainerTypeId)).ToInt32() == 36
+            && Marshal.OffsetOf<NativeInventoryEvent>(nameof(NativeInventoryEvent.Slot)).ToInt32() == 40
+            && Marshal.OffsetOf<NativeInventoryEvent>(nameof(NativeInventoryEvent.Amount)).ToInt32() == 44
+            && Marshal.OffsetOf<NativeInventoryEvent>(nameof(NativeInventoryEvent.Data)).ToInt32() == 48
+            && Marshal.OffsetOf<NativeInventoryEvent>(nameof(NativeInventoryEvent.PreviousAmount)).ToInt32() == 52
+            && Marshal.OffsetOf<NativeInventoryEvent>(nameof(NativeInventoryEvent.PreviousData)).ToInt32() == 56
+            && Marshal.OffsetOf<NativeInventoryEvent>(nameof(NativeInventoryEvent.IsQuantityChangedOnly)).ToInt32() == 60
+            && Marshal.OffsetOf<NativeInventoryEvent>(nameof(NativeInventoryEvent.EntityId)).ToInt32() == 64
+            && Marshal.OffsetOf<NativeInventoryEvent>(nameof(NativeInventoryEvent.PlayerName)).ToInt32() == 72
+            && Marshal.OffsetOf<NativeInventoryEvent>(nameof(NativeInventoryEvent.PlayerXuid)).ToInt32() == 88
+            && Marshal.OffsetOf<NativeInventoryEvent>(nameof(NativeInventoryEvent.World)).ToInt32() == 104
+            && Marshal.OffsetOf<NativeInventoryEvent>(nameof(NativeInventoryEvent.ItemType)).ToInt32() == 120
+            && Marshal.OffsetOf<NativeInventoryEvent>(nameof(NativeInventoryEvent.PreviousItemType)).ToInt32() == 136
+    );
+
+    var inventoryNameBytes = System.Text.Encoding.UTF8.GetBytes("Alex");
+    var inventoryXuidBytes = System.Text.Encoding.UTF8.GetBytes("12345");
+    var inventoryWorldBytes = System.Text.Encoding.UTF8.GetBytes("Overworld");
+    var inventoryItemBytes = System.Text.Encoding.UTF8.GetBytes("minecraft:diamond");
+    var inventoryPreviousBytes = System.Text.Encoding.UTF8.GetBytes("minecraft:coal");
+    unsafe
+    {
+        fixed (byte* namePointer = inventoryNameBytes)
+        fixed (byte* xuidPointer = inventoryXuidBytes)
+        fixed (byte* worldPointer = inventoryWorldBytes)
+        fixed (byte* itemPointer = inventoryItemBytes)
+        fixed (byte* previousPointer = inventoryPreviousBytes)
+        {
+            var nativeInventoryEvent = new NativeInventoryEvent
+            {
+                Size = (uint)sizeof(NativeInventoryEvent),
+                Version = 1,
+                Player = 0x9000,
+                Kind = 2,
+                X = 1,
+                Y = 64,
+                Z = 2,
+                HasBlock = 1,
+                ContainerTypeId = 8,
+                Slot = 5,
+                Amount = 1,
+                Data = 7,
+                PreviousAmount = 8,
+                PreviousData = 3,
+                IsQuantityChangedOnly = 1,
+                EntityId = 4242,
+                PlayerName = new NativeInventoryStringView
+                {
+                    Data = (nint)namePointer,
+                    Size = (nuint)inventoryNameBytes.Length,
+                },
+                PlayerXuid = new NativeInventoryStringView
+                {
+                    Data = (nint)xuidPointer,
+                    Size = (nuint)inventoryXuidBytes.Length,
+                },
+                World = new NativeInventoryStringView
+                {
+                    Data = (nint)worldPointer,
+                    Size = (nuint)inventoryWorldBytes.Length,
+                },
+                ItemType = new NativeInventoryStringView
+                {
+                    Data = (nint)itemPointer,
+                    Size = (nuint)inventoryItemBytes.Length,
+                },
+                PreviousItemType = new NativeInventoryStringView
+                {
+                    Data = (nint)previousPointer,
+                    Size = (nuint)inventoryPreviousBytes.Length,
+                },
+            };
+            var decodedInventory = EndstoneInventoryBridge.Decode(nativeInventoryEvent);
+            Check(
+                "the Endstone inventory record decodes its native layout",
+                decodedInventory.Player == 0x9000
+                    && decodedInventory.PlayerName == "Alex"
+                    && decodedInventory.PlayerXuid == "12345"
+                    && decodedInventory.World == "Overworld"
+                    && decodedInventory.ItemType == "minecraft:diamond"
+                    && decodedInventory.PreviousItemType == "minecraft:coal"
+                    && decodedInventory is
+                    {
+                        Kind: 2,
+                        X: 1,
+                        Y: 64,
+                        Z: 2,
+                        ContainerTypeId: 8,
+                        Slot: 5,
+                        Amount: 1,
+                        Data: 7,
+                        PreviousAmount: 8,
+                        PreviousData: 3,
+                        EntityId: 4242,
+                    }
+                    && decodedInventory.HasBlock
+                    && decodedInventory.IsQuantityChangedOnly
+            );
+        }
+    }
+
+    var inventoryBus = new FakeEventBus();
+    var inventoryBridge = new FakeEndstoneInventoryBridge();
+    var inventoryLogs = new List<string>();
+    var inventoryLookup = (World: string.Empty, X: 0, Y: 0, Z: 0);
+    var inventoryLookupCalls = 0;
+    var inventoryService = new EndstoneInventoryService(
+        inventoryBridge,
+        inventoryBus,
+        (name, xuid) =>
+            name == "Boom"
+                ? throw new InvalidOperationException("resolver exploded")
+                : new NamedPlayerView(name, xuid),
+        (world, x, y, z) =>
+        {
+            inventoryLookupCalls++;
+            inventoryLookup = (world, x, y, z);
+            return "minecraft:chest";
+        },
+        inventoryLogs.Add
+    );
+    inventoryService.Start();
+    Check(
+        "the Endstone inventory service attaches its bridge",
+        inventoryBridge.AttachCount == 1
+    );
+
+    inventoryBridge.Emit(
+        new EndstoneInventoryRecord
+        {
+            Player = 0x9000,
+            PlayerName = "Alex",
+            PlayerXuid = "12345",
+            World = "Overworld",
+            HasBlock = true,
+            X = 1,
+            Y = 64,
+            Z = 2,
+            EntityId = 99,
+            Kind = 0,
+        }
+    );
+    var inventoryOpenedBlock = inventoryBus.Published.OfType<InventoryOpenEvent>().Last();
+    Check(
+        "an Endstone block container open publishes the contract",
+        inventoryOpenedBlock.Player.Name == "Alex"
+            && inventoryOpenedBlock.Player.Xuid == "12345"
+            && inventoryOpenedBlock is
+            {
+                World: "Overworld",
+                X: 1,
+                Y: 64,
+                Z: 2,
+                HasBlock: true,
+                ContainerType: "minecraft:chest",
+                EntityId: 0,
+            }
+            && inventoryLookup == ("Overworld", 1, 64, 2)
+    );
+
+    inventoryBridge.Emit(
+        new EndstoneInventoryRecord
+        {
+            PlayerName = "Alex",
+            PlayerXuid = "12345",
+            World = "Overworld",
+            Kind = 2,
+            Slot = 5,
+            PreviousItemType = "minecraft:stone",
+            PreviousAmount = 8,
+            ItemType = "minecraft:diamond",
+            Amount = 1,
+            IsQuantityChangedOnly = true,
+        }
+    );
+    var inventoryClicked = inventoryBus.Published.OfType<InventoryClickEvent>().Last();
+    Check(
+        "an Endstone inventory slot change publishes the contract",
+        inventoryClicked.Player.Name == "Alex"
+            && inventoryClicked is
+            {
+                World: "Overworld",
+                Slot: 5,
+                PreviousItemType: "minecraft:stone",
+                PreviousAmount: 8,
+                ItemType: "minecraft:diamond",
+                Amount: 1,
+                IsQuantityChangedOnly: true,
+            }
+    );
+
+    inventoryBridge.Emit(
+        new EndstoneInventoryRecord
+        {
+            PlayerName = "Alex",
+            PlayerXuid = "12345",
+            World = "Overworld",
+            Kind = 3,
+            HasBlock = true,
+            X = 3,
+            Y = 70,
+            Z = 4,
+            ItemType = "minecraft:oak_planks",
+            Amount = 4,
+        }
+    );
+    var inventoryCrafted = inventoryBus.Published.OfType<CraftItemEvent>().Last();
+    Check(
+        "an Endstone craft publishes the contract",
+        inventoryCrafted.Player.Name == "Alex"
+            && inventoryCrafted is
+            {
+                World: "Overworld",
+                X: 3,
+                Y: 70,
+                Z: 4,
+                HasBlock: true,
+                ItemType: "minecraft:oak_planks",
+                Amount: 4,
+            }
+    );
+
+    inventoryBridge.Emit(
+        new EndstoneInventoryRecord
+        {
+            PlayerName = "Alex",
+            PlayerXuid = "12345",
+            World = "Overworld",
+            Kind = 3,
+            HasBlock = false,
+            X = 3,
+            Y = 70,
+            Z = 4,
+            ItemType = "minecraft:stick",
+            Amount = 4,
+        }
+    );
+    var inventoryCraftedNoBlock = inventoryBus.Published.OfType<CraftItemEvent>().Last();
+    Check(
+        "an Endstone craft without a block zeroes its coordinates",
+        inventoryCraftedNoBlock is { X: 0, Y: 0, Z: 0, HasBlock: false }
+    );
+
+    inventoryBridge.Emit(
+        new EndstoneInventoryRecord
+        {
+            PlayerName = "Alex",
+            PlayerXuid = "12345",
+            Kind = 1,
+        }
+    );
+    var inventoryClosed = inventoryBus.Published.OfType<InventoryCloseEvent>().Last();
+    Check(
+        "an Endstone inventory close remembers the opened block container",
+        inventoryClosed.Player.Name == "Alex"
+            && inventoryClosed is
+            {
+                World: "Overworld",
+                X: 1,
+                Y: 64,
+                Z: 2,
+                HasBlock: true,
+                ContainerType: "minecraft:chest",
+                EntityId: 0,
+            }
+    );
+
+    inventoryBridge.Emit(
+        new EndstoneInventoryRecord
+        {
+            PlayerName = "Alex",
+            PlayerXuid = "12345",
+            Kind = 1,
+        }
+    );
+    var inventoryClosedWithoutOpen = inventoryBus.Published.OfType<InventoryCloseEvent>().Last();
+    Check(
+        "an Endstone inventory close without a remembered open uses defaults",
+        inventoryClosedWithoutOpen is
+        {
+            World: "",
+            X: 0,
+            Y: 0,
+            Z: 0,
+            HasBlock: false,
+            ContainerType: "",
+            EntityId: 0,
+        }
+    );
+
+    inventoryLookupCalls = 0;
+    inventoryBridge.Emit(
+        new EndstoneInventoryRecord
+        {
+            PlayerName = "Bob",
+            PlayerXuid = "",
+            World = "Overworld",
+            Kind = 0,
+            HasBlock = false,
+            X = 30,
+            Y = 31,
+            Z = 32,
+            EntityId = 4242,
+        }
+    );
+    var inventoryOpenedEntity = inventoryBus.Published.OfType<InventoryOpenEvent>().Last();
+    Check(
+        "an Endstone entity container open uses zero coordinates and the entity id",
+        inventoryOpenedEntity.Player.Name == "Bob"
+            && inventoryOpenedEntity is
+            {
+                World: "Overworld",
+                X: 0,
+                Y: 0,
+                Z: 0,
+                HasBlock: false,
+                ContainerType: "",
+                EntityId: 4242,
+            }
+            && inventoryLookupCalls == 0
+    );
+    inventoryBridge.Emit(
+        new EndstoneInventoryRecord
+        {
+            PlayerName = "Bob",
+            PlayerXuid = "",
+            Kind = 1,
+        }
+    );
+    Check(
+        "an Endstone inventory close remembers the opened entity container",
+        inventoryBus.Published.OfType<InventoryCloseEvent>().Last() is
+        {
+            World: "Overworld",
+            X: 0,
+            Y: 0,
+            Z: 0,
+            HasBlock: false,
+            ContainerType: "",
+            EntityId: 4242,
+        }
+    );
+
+    var inventoryCount = inventoryBus.Published.Count;
+    inventoryBridge.Emit(
+        new EndstoneInventoryRecord
+        {
+            PlayerName = "Alex",
+            PlayerXuid = "12345",
+            World = "Overworld",
+            Kind = 2,
+            Slot = -1,
+        }
+    );
+    Check(
+        "a negative Endstone inventory slot is ignored and logged",
+        inventoryBus.Published.Count == inventoryCount
+            && inventoryLogs.Any(line => line.Contains("negative slot -1", StringComparison.Ordinal))
+    );
+    inventoryBridge.Emit(
+        new EndstoneInventoryRecord
+        {
+            PlayerName = "Alex",
+            PlayerXuid = "12345",
+            World = "Overworld",
+            Kind = 9,
+        }
+    );
+    Check(
+        "an unknown Endstone inventory kind is ignored and logged",
+        inventoryBus.Published.Count == inventoryCount
+            && inventoryLogs.Any(line => line.Contains("unknown kind 9", StringComparison.Ordinal))
+    );
+    inventoryBridge.Emit(
+        new EndstoneInventoryRecord
+        {
+            PlayerName = "Boom",
+            World = "Overworld",
+            Kind = 2,
+            Slot = 0,
+        }
+    );
+    Check(
+        "a throwing Endstone inventory callback is logged and swallowed",
+        inventoryBus.Published.Count == inventoryCount
+            && inventoryLogs.Any(line =>
+                line.Contains("inventory event callback threw", StringComparison.Ordinal)
+                && line.Contains("resolver exploded", StringComparison.Ordinal)
+            )
+    );
+
+    inventoryService.Stop();
+    Check(
+        "the Endstone inventory service detaches once",
+        inventoryBridge.DetachCount == 1
+    );
+    inventoryBridge.Emit(
+        new EndstoneInventoryRecord
+        {
+            PlayerName = "Alex",
+            PlayerXuid = "12345",
+            World = "Overworld",
+            Kind = 3,
+            ItemType = "minecraft:stick",
+            Amount = 1,
+        }
+    );
+    Check(
+        "a stopped Endstone inventory service publishes nothing",
+        inventoryBus.Published.Count == inventoryCount
+    );
+    inventoryService.Stop();
+    Check(
+        "the Endstone inventory stop is idempotent",
+        inventoryBridge.DetachCount == 1
+    );
+
+    var refusingInventoryBridge = new FakeEndstoneInventoryBridge
+    {
+        AttachResult = -3,
+        LastErrorText = "the inventory hook could not be installed",
+    };
+    var refusingInventoryService = new EndstoneInventoryService(
+        refusingInventoryBridge,
+        new FakeEventBus(),
+        (name, xuid) => new NamedPlayerView(name, xuid),
+        (_, _, _, _) => string.Empty,
+        _ => { }
+    );
+    string? refusedInventoryMessage = null;
+    try
+    {
+        refusingInventoryService.Start();
+    }
+    catch (InvalidOperationException exception)
+    {
+        refusedInventoryMessage = exception.Message;
+    }
+
+    Check(
+        "a refused Endstone inventory attach surfaces the shim error",
+        refusedInventoryMessage is not null
+            && refusedInventoryMessage.Contains(
+                "the inventory hook could not be installed",
+                StringComparison.Ordinal
+            )
+    );
+}
+
 _ = first;
 _ = second;
 _ = foreign;
@@ -5017,6 +5915,40 @@ sealed class FakeEndstoneContainerBridge : IEndstoneContainerBridge
     public string? LastError() => LastErrorText;
 
     public void Emit(EndstoneContainerRecord record) => Sink?.Invoke(record);
+}
+
+sealed class FakeEndstoneInventoryBridge : IEndstoneInventoryBridge
+{
+    public int AttachResult { get; init; }
+
+    public string? LastErrorText { get; init; }
+
+    public int AttachCount { get; private set; }
+
+    public int DetachCount { get; private set; }
+
+    public Action<EndstoneInventoryRecord>? Sink { get; private set; }
+
+    public int Attach(Action<EndstoneInventoryRecord> sink)
+    {
+        AttachCount++;
+        if (AttachResult == 0)
+        {
+            Sink = sink;
+        }
+
+        return AttachResult;
+    }
+
+    public void Detach()
+    {
+        DetachCount++;
+        Sink = null;
+    }
+
+    public string? LastError() => LastErrorText;
+
+    public void Emit(EndstoneInventoryRecord record) => Sink?.Invoke(record);
 }
 
 sealed class FakeEndstoneEntityContainerBridge : IEndstoneEntityContainerBridge

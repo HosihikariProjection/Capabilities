@@ -36,6 +36,6 @@
 
 ## 状态
 
-契约与事件目录是第一个切片。Endstone 发布器组件已写好，等载体包注入宿主句柄后挂接（v2 可部署载体形态，尚无日期）。Hook 能力是 Paper `asm-utils` 的原生对应物：机制可移植，目标按载体与版本；LeviLamina 适配器包载体的 hook 库，Endstone 与自持 Bedrock 适配器走各自垫片的 detour 桥。UI 在两个已部署载体上覆盖动作表单（含 header/label/divider 元素）、消息表单与模态表单，经 `IFormHandle` 发送且仅 LeviLamina 支持更新；自持载体需要在报文面上自建表单 JSON。玩家视图另带 `SendMessage(string)` 发送一行普通聊天：Endstone、LeviLamina 与自持 Bedrock 均已实现；它是 `IPlayerView` 的默认成员，已有自定义视图仍可编译，未覆盖时会明确抛错。实体容器交易（盔甲架与物品展示框）、容器方块槽位元数据与死亡实体名字元数据在 Endstone 上公开；LeviLamina 与自持 Bedrock 对载体无法报告的字段保留契约默认值。见 [docs/capability-matrix.md](docs/capability-matrix.md)。差距审查、待办与里程碑见 [docs/capability-roadmap.md](docs/capability-roadmap.md)。
+契约与事件目录是第一个切片。Endstone 发布器组件已写好，等载体包注入宿主句柄后挂接（v2 可部署载体形态，尚无日期）。Hook 能力是 Paper `asm-utils` 的原生对应物：机制可移植，目标按载体与版本；LeviLamina 适配器包载体的 hook 库，Endstone 与自持 Bedrock 适配器走各自垫片的 detour 桥。UI 在两个已部署载体上覆盖动作表单（含 header/label/divider 元素）、消息表单与模态表单，经 `IFormHandle` 发送且仅 LeviLamina 支持更新；自持载体需要在报文面上自建表单 JSON。玩家视图另带 `SendMessage(string)` 发送一行普通聊天：Endstone、LeviLamina 与自持 Bedrock 均已实现；它是 `IPlayerView` 的默认成员，已有自定义视图仍可编译，未覆盖时会明确抛错。实体容器交易（盔甲架与物品展示框）、容器方块槽位元数据与死亡实体名字元数据在 Endstone 上公开；Drop/Pickup 契约携带物品元数据（`ItemMetaSnapshot`）与槽位提示，Endstone 经垫片背包桥发布观察态 `InventoryOpenEvent`/`InventoryCloseEvent`/`InventoryClickEvent`/`CraftItemEvent`（容器交易也从容器桥 v3 携带配对的玩家槽位与物品元数据）；LeviLamina 与自持 Bedrock 对载体无法报告的字段保留契约默认值。见 [docs/capability-matrix.md](docs/capability-matrix.md)。差距审查、待办与里程碑见 [docs/capability-roadmap.md](docs/capability-roadmap.md)。
 
 `tests/Hosihikari.Extension.Tests` 在没有适配器的进程里验证插件侧表面，这也是能力不可用路径；CI 构建全部工程并运行它。

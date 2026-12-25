@@ -60,7 +60,7 @@ internal static class BedrockEventPayload
         }
     }
 
-    /// <summary>Parses the shim's death message parameter JSON array of strings.</summary>
+    /// <summary>Parses the shim's string array payloads (death message parameters, item lore).</summary>
     internal static bool TryParseStringArray(string? json, out IReadOnlyList<string> values)
     {
         values = Array.Empty<string>();

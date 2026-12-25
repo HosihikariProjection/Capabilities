@@ -3,7 +3,13 @@ using Hosihikari.Extension.Abstractions;
 namespace Hosihikari.Extension.Event;
 
 /// <summary>A player is about to drop an item.</summary>
-/// <remarks>Cancelling the event asks the carrier not to drop the item.</remarks>
+/// <remarks>
+/// Cancelling the event asks the carrier not to drop the item. <see cref="Meta"/> carries the
+/// item metadata the carrier can read (data value, custom display name and lore) as an immutable
+/// snapshot. <see cref="Slot"/> is the carrier's source slot when it reports one; Endstone and
+/// the self-hosted Bedrock bridge report <c>-1</c> (unknown), and LeviLamina publishes no drop
+/// event on this line.
+/// </remarks>
 public sealed class PlayerDropItemEvent : CancellableExtensionEvent
 {
     /// <summary>Creates the event for the item stack that is about to be dropped.</summary>
@@ -14,9 +20,16 @@ public sealed class PlayerDropItemEvent : CancellableExtensionEvent
         int y,
         int z,
         string itemType,
-        int amount
+        int amount,
+        ItemMetaSnapshot? meta = null,
+        int slot = -1
     )
     {
+        if (slot < -1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(slot), slot, "Unknown slot value.");
+        }
+
         Player = player ?? throw new ArgumentNullException(nameof(player));
         World = world ?? throw new ArgumentNullException(nameof(world));
         X = x;
@@ -24,6 +37,8 @@ public sealed class PlayerDropItemEvent : CancellableExtensionEvent
         Z = z;
         ItemType = itemType ?? throw new ArgumentNullException(nameof(itemType));
         Amount = amount;
+        Meta = meta ?? ItemMetaSnapshot.Empty;
+        Slot = slot;
     }
 
     /// <summary>The player dropping the item.</summary>
@@ -46,4 +61,12 @@ public sealed class PlayerDropItemEvent : CancellableExtensionEvent
 
     /// <summary>The number of items in the dropped stack.</summary>
     public int Amount { get; }
+
+    /// <summary>The dropped stack's metadata snapshot; empty when the carrier reported none.</summary>
+    public ItemMetaSnapshot Meta { get; }
+
+    /// <summary>
+    /// The player-inventory source slot when the carrier reports one, or <c>-1</c> when unknown.
+    /// </summary>
+    public int Slot { get; }
 }

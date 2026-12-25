@@ -7,11 +7,13 @@ namespace Hosihikari.Extension.Event;
 /// Published once per changed stack after a successful container transaction (for example a
 /// chest, barrel, shulker box or hopper); a transaction that changes several stacks publishes
 /// one event per stack. Player-inventory rearrangements, item drops and pickups, and crafting
-/// are not container transactions. The event is a read-only observation: it cannot cancel the
-/// transfer. <see cref="ContainerType"/> is the container block's identifier when the carrier
-/// can resolve it, and empty otherwise. <see cref="Slot"/> is the carrier's container-side slot
-/// index when available. Entity-owned containers (armor stands, item frames) publish
-/// <see cref="EntityContainerTransactionEvent"/> instead.
+/// are not container transactions; player-inventory slot changes publish
+/// <see cref="InventoryClickEvent"/> instead. The event is a read-only observation: it cannot
+/// cancel the transfer. <see cref="ContainerType"/> is the container block's identifier when the
+/// carrier can resolve it, and empty otherwise. <see cref="Slot"/> is the carrier's container-side
+/// slot index when available, and <see cref="PlayerSlot"/> the paired player-inventory slot when
+/// the carrier can pair one; both default to <c>-1</c>. Entity-owned containers (armor stands,
+/// item frames) publish <see cref="EntityContainerTransactionEvent"/> instead.
 /// </remarks>
 public sealed class ContainerTransactionEvent : ExtensionEvent
 {
@@ -26,13 +28,24 @@ public sealed class ContainerTransactionEvent : ExtensionEvent
         int amount,
         ContainerTransactionAction action,
         string containerType = "",
-        int slot = -1
+        int slot = -1,
+        int playerSlot = -1,
+        ItemMetaSnapshot? meta = null
     )
     {
         ValidateAction(action);
         if (slot < -1)
         {
             throw new ArgumentOutOfRangeException(nameof(slot), slot, "Unknown slot value.");
+        }
+
+        if (playerSlot < -1)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(playerSlot),
+                playerSlot,
+                "Unknown slot value."
+            );
         }
 
         Player = player ?? throw new ArgumentNullException(nameof(player));
@@ -45,6 +58,8 @@ public sealed class ContainerTransactionEvent : ExtensionEvent
         Action = action;
         ContainerType = containerType ?? throw new ArgumentNullException(nameof(containerType));
         Slot = slot;
+        PlayerSlot = playerSlot;
+        Meta = meta ?? ItemMetaSnapshot.Empty;
     }
 
     /// <summary>The player that moved the stack.</summary>
@@ -87,6 +102,20 @@ public sealed class ContainerTransactionEvent : ExtensionEvent
     /// <c>-1</c>.
     /// </remarks>
     public int Slot { get; }
+
+    /// <summary>
+    /// The player-inventory slot paired with the container-side change, or <c>-1</c> when the
+    /// carrier could not pair one uniquely.
+    /// </summary>
+    /// <remarks>
+    /// Populated on Endstone when the shim finds exactly one matching player-inventory action in
+    /// the same transaction; swaps and multi-slot transactions that cannot be paired uniquely
+    /// leave it at <c>-1</c>. The player-side index is the carrier's own slot index.
+    /// </remarks>
+    public int PlayerSlot { get; }
+
+    /// <summary>The moved stack's metadata snapshot; empty when the carrier reported none.</summary>
+    public ItemMetaSnapshot Meta { get; }
 
     private static void ValidateAction(ContainerTransactionAction action)
     {

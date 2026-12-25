@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 
 namespace Hosihikari.Extension.Event.Endstone;
 
@@ -22,7 +23,10 @@ internal sealed unsafe class EndstoneContainerBridge : IEndstoneContainerBridge
     private const string DetachExport = "hosihikari_endstone_container_detach";
     private const string LastErrorExport = "hosihikari_endstone_container_last_error";
 
-    private const uint EventVersion = 2;
+    private const uint Version2 = 2;
+    private const uint Version3 = 3;
+    private const uint Version2Size = 120;
+    private const uint Version3Size = 160;
 
     private readonly nint _library;
     private readonly Action<string> _log;
@@ -120,8 +124,10 @@ internal sealed unsafe class EndstoneContainerBridge : IEndstoneContainerBridge
     }
 
     /// <summary>Copies one record out of the shim's native layout; the views stay borrowed.</summary>
-    internal static EndstoneContainerRecord Decode(NativeContainerEvent* native) =>
-        new()
+    internal static EndstoneContainerRecord Decode(NativeContainerEvent* native)
+    {
+        var hasVersion3 = native->Version >= Version3 && native->Size >= Version3Size;
+        return new EndstoneContainerRecord
         {
             Player = native->Player,
             PlayerName = DecodeString(native->PlayerName),
@@ -137,7 +143,50 @@ internal sealed unsafe class EndstoneContainerBridge : IEndstoneContainerBridge
             Amount = native->Amount,
             Action = native->Action,
             Slot = native->Slot,
+            PlayerSlot = hasVersion3 ? native->PlayerSlot : -1,
+            Meta = hasVersion3
+                ? new ItemMetaSnapshot(
+                    native->ItemData,
+                    DecodeString(native->DisplayName),
+                    DecodeLore(DecodeString(native->Lore))
+                )
+                : ItemMetaSnapshot.Empty,
         };
+    }
+
+    private static IReadOnlyList<string> DecodeLore(string json)
+    {
+        if (string.IsNullOrEmpty(json) || json == "[]")
+        {
+            return Array.Empty<string>();
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                return Array.Empty<string>();
+            }
+
+            var lore = new List<string>();
+            foreach (var item in document.RootElement.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.String)
+                {
+                    return Array.Empty<string>();
+                }
+
+                lore.Add(item.GetString() ?? string.Empty);
+            }
+
+            return lore.Count == 0 ? Array.Empty<string>() : lore;
+        }
+        catch (JsonException)
+        {
+            return Array.Empty<string>();
+        }
+    }
 
     /// <summary>Copies one record from a managed copy of the native layout.</summary>
     internal static EndstoneContainerRecord Decode(NativeContainerEvent native) => Decode(&native);
@@ -180,7 +229,11 @@ internal sealed unsafe class EndstoneContainerBridge : IEndstoneContainerBridge
 
         try
         {
-            if (native->Size < (uint)sizeof(NativeContainerEvent) || native->Version != EventVersion)
+            if (
+                native->Version is < Version2 or > Version3
+                || native->Size < Version2Size
+                || (native->Version == Version3 && native->Size < Version3Size)
+            )
             {
                 _log(
                     $"Ignoring a container transaction event with size {native->Size} and version {native->Version}."
@@ -226,4 +279,10 @@ internal struct NativeContainerEvent
     public int Amount;
     public int Action;
     public int Slot;
+
+    // Version 3 additions, in declaration order after the version 2 slot (offset 116).
+    public int PlayerSlot;
+    public int ItemData;
+    public NativeContainerStringView DisplayName;
+    public NativeContainerStringView Lore;
 }
