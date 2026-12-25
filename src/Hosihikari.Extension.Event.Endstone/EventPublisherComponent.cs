@@ -11,6 +11,7 @@ using ContractBlockSnapshot = Hosihikari.Extension.Event.BlockSnapshot;
 using ContractChat = Hosihikari.Extension.Event.PlayerChatEvent;
 using ContractCommand = Hosihikari.Extension.Event.PlayerCommandEvent;
 using ContractConsume = Hosihikari.Extension.Event.PlayerItemConsumeEvent;
+using ContractCraftItem = Hosihikari.Extension.Event.CraftItemEvent;
 using ContractDamage = Hosihikari.Extension.Event.EntityDamageEvent;
 using ContractDeath = Hosihikari.Extension.Event.EntityDeathEvent;
 using ContractDropItem = Hosihikari.Extension.Event.PlayerDropItemEvent;
@@ -21,6 +22,9 @@ using ContractGameModeChange = Hosihikari.Extension.Event.PlayerGameModeChangeEv
 using ContractHand = Hosihikari.Extension.Event.PlayerHand;
 using ContractHeld = Hosihikari.Extension.Event.PlayerItemHeldEvent;
 using ContractInteract = Hosihikari.Extension.Event.PlayerInteractEvent;
+using ContractInventoryClick = Hosihikari.Extension.Event.InventoryClickEvent;
+using ContractInventoryClose = Hosihikari.Extension.Event.InventoryCloseEvent;
+using ContractInventoryOpen = Hosihikari.Extension.Event.InventoryOpenEvent;
 using ContractInteractAction = Hosihikari.Extension.Event.PlayerInteractAction;
 using ContractInteractActor = Hosihikari.Extension.Event.PlayerInteractActorEvent;
 using ContractInteractActorAction = Hosihikari.Extension.Event.PlayerInteractActorAction;
@@ -37,6 +41,7 @@ using ContractSignEdit = Hosihikari.Extension.Event.PlayerSignEditEvent;
 using ContractSignFace = Hosihikari.Extension.Event.SignFace;
 using ContractTeleport = Hosihikari.Extension.Event.PlayerTeleportEvent;
 using InteropActor = Hosihikari.Binding.Endstone.Interop.endstone.Actor;
+using InteropItemMeta = Hosihikari.Binding.Endstone.Interop.endstone.ItemMeta;
 using InteropPlugin = Hosihikari.Binding.Endstone.Interop.endstone.Plugin;
 using InteropPlayer = Hosihikari.Binding.Endstone.Interop.endstone.Player;
 using NativeEvent = Hosihikari.Binding.Endstone.Event;
@@ -63,6 +68,13 @@ namespace Hosihikari.Extension.Event.Endstone;
 /// Container transactions arrive through the shim's container bridge rather than the loader event
 /// bus: the bridge is attached after the listeners register and detached on stop. A failed
 /// attach is logged and leaves the other events available.
+/// </para>
+/// <para>
+/// <c>InventoryOpenEvent</c>, <c>InventoryCloseEvent</c>, <c>InventoryClickEvent</c> and
+/// <c>CraftItemEvent</c> likewise arrive through the shim's inventory bridge, attached after the
+/// listeners register; when the loaded shim predates those exports the attach is logged and the
+/// other events stay available. Drop and pickup contracts carry the item stack's data value,
+/// display name, lore and (where the carrier reports it) slot.
 /// </para>
 /// <para>
 /// On Endstone 0.11.16 the native <c>ActorDeathEvent</c> is driven by <c>ActorKilledEvent</c>,
@@ -122,6 +134,7 @@ public sealed class EventPublisherComponent : ICarrierComponent
     private PluginEnableGate? _gate;
     private EndstoneContainerService? _containerService;
     private EndstoneEntityContainerService? _entityContainerService;
+    private EndstoneInventoryService? _inventoryService;
     private ServerExecutor? _afterExecutor;
     private IEndstoneSignPacketBridge? _signPacketBridge;
 
@@ -159,6 +172,8 @@ public sealed class EventPublisherComponent : ICarrierComponent
 
         _containerService?.Stop();
         _containerService = null;
+        _inventoryService?.Stop();
+        _inventoryService = null;
         _entityContainerService = null;
         _afterExecutor = null;
         _signPacketBridge = null;
@@ -291,6 +306,7 @@ public sealed class EventPublisherComponent : ICarrierComponent
             );
             StartContainer();
             StartEntityContainer();
+            StartInventory();
             EventExtension.MarkAvailable();
         }
         catch (Exception exception)
@@ -365,6 +381,39 @@ public sealed class EventPublisherComponent : ICarrierComponent
     }
 
     private void LogEntityContainer(string message) => _logger?.LogWarning("{Message}", message);
+
+    /// <summary>Attaches the inventory bridge; a shim without those exports leaves events on.</summary>
+    private void StartInventory()
+    {
+        var bus = _bus;
+        if (bus is null || _inventoryService is not null)
+        {
+            return;
+        }
+
+        try
+        {
+            var bridge = new EndstoneInventoryBridge(
+                EndstoneInventoryBridge.DefaultPath,
+                LogInventory
+            );
+            var service = new EndstoneInventoryService(
+                bridge,
+                bus,
+                ResolveContainerPlayer,
+                ResolveContainerType,
+                LogInventory
+            );
+            service.Start();
+            _inventoryService = service;
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogWarning(exception, "The inventory event bridge could not be attached.");
+        }
+    }
+
+    private void LogInventory(string message) => _logger?.LogWarning("{Message}", message);
 
     /// <summary>Finds the live Endstone player behind a container callback's name/xuid.</summary>
     private IPlayerView ResolveContainerPlayer(string name, string xuid)
@@ -1917,6 +1966,7 @@ public sealed class EventPublisherComponent : ICarrierComponent
 
         var itemType = item.TypeId;
         var amount = item.Amount;
+        var meta = ReadItemMeta(item.Data, item.ItemMeta);
         item.Dispose();
         var (world, x, y, z) = ReadPosition(player.AsActor());
         var contract = new ContractDropItem(
@@ -1926,7 +1976,8 @@ public sealed class EventPublisherComponent : ICarrierComponent
             y,
             z,
             itemType,
-            amount
+            amount,
+            meta
         );
         _bus?.Publish(contract);
         if (contract.IsCancelled)
@@ -1950,6 +2001,7 @@ public sealed class EventPublisherComponent : ICarrierComponent
 
         var itemType = item.TypeId;
         var amount = item.Amount;
+        var meta = ReadItemMeta(item.Data, item.ItemMeta);
         var (world, x, y, z) = ReadPosition(player.AsActor());
         var contract = new ContractPickupItem(
             new EndstonePlayerView(player),
@@ -1958,12 +2010,33 @@ public sealed class EventPublisherComponent : ICarrierComponent
             y,
             z,
             itemType,
-            amount
+            amount,
+            meta
         );
         _bus?.Publish(contract);
         if (contract.IsCancelled)
         {
             pickup.Cancel();
+        }
+    }
+
+    /// <summary>Reads an item stack's meta into an immutable snapshot and disposes the clone.</summary>
+    private static ItemMetaSnapshot ReadItemMeta(int data, InteropItemMeta? meta)
+    {
+        if (meta is null)
+        {
+            return data == 0 ? ItemMetaSnapshot.Empty : new ItemMetaSnapshot(data);
+        }
+
+        try
+        {
+            var displayName = meta.hasDisplayName() ? meta.getDisplayName() : null;
+            var lore = meta.hasLore() ? meta.getLore() : null;
+            return new ItemMetaSnapshot(data, displayName, lore);
+        }
+        finally
+        {
+            meta.Dispose();
         }
     }
 

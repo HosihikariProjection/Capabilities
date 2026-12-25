@@ -135,7 +135,9 @@ internal sealed class EndstoneContainerService
                     record.Amount,
                     action,
                     containerType,
-                    record.Slot
+                    record.Slot,
+                    record.PlayerSlot,
+                    record.Meta
                 )
             );
         }

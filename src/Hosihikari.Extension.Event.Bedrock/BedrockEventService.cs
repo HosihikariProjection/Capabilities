@@ -7,7 +7,8 @@ namespace Hosihikari.Extension.Event.Bedrock;
 /// <remarks>
 /// Join, leave, chat, block, interaction, command, death, drop and pickup events publish the
 /// matching contracts; cancellable contracts write the shim's cancel action back, and chat and
-/// command replacements travel through the shim's rewrite buffer. Events dispatch synchronously
+/// command replacements travel through the shim's rewrite buffer. Drop and pickup carry the item
+/// metadata and slot hint the bridge reported. Events dispatch synchronously
 /// on the server thread, inside the native handler, so handlers must not block and the player
 /// view is only valid for the callback. A rewrite that would not fit the shim's buffer falls
 /// back to the original text instead of being truncated.
@@ -327,6 +328,8 @@ internal sealed class BedrockEventService
 
     private void DispatchPlayerDropItem(BedrockEvent source)
     {
+        var meta = ReadItemMeta(source);
+        var slot = source.ItemSlot >= 0 ? source.ItemSlot : -1;
         var contract = new PlayerDropItemEvent(
             new BedrockPlayerView(source),
             source.World,
@@ -334,7 +337,9 @@ internal sealed class BedrockEventService
             source.Y,
             source.Z,
             source.ItemType,
-            source.Amount
+            source.Amount,
+            meta,
+            slot
         );
         _bus.Publish(contract);
         if (contract.IsCancelled)
@@ -345,6 +350,9 @@ internal sealed class BedrockEventService
 
     private void DispatchPlayerPickupItem(BedrockEvent source)
     {
+        var meta = ReadItemMeta(source);
+        // The shim's favored slot is a destination hint, not the final slot.
+        var slot = source.ItemSlot >= 0 ? source.ItemSlot : -1;
         var contract = new PlayerPickupItemEvent(
             new BedrockPlayerView(source),
             source.World,
@@ -352,13 +360,39 @@ internal sealed class BedrockEventService
             source.Y,
             source.Z,
             source.ItemType,
-            source.Amount
+            source.Amount,
+            meta,
+            slot
         );
         _bus.Publish(contract);
         if (contract.IsCancelled)
         {
             source.Cancelled = true;
         }
+    }
+
+    private ItemMetaSnapshot ReadItemMeta(BedrockEvent source)
+    {
+        var lore = Array.Empty<string>();
+        if (source.ItemLore.Length != 0)
+        {
+            if (BedrockEventPayload.TryParseStringArray(source.ItemLore, out var parsed))
+            {
+                lore = parsed.Count == 0 ? Array.Empty<string>() : [.. parsed];
+            }
+            else
+            {
+                _log("An item lore payload could not be parsed; the event carries no lore.");
+            }
+        }
+
+        var displayName = source.ItemDisplayName.Length == 0 ? null : source.ItemDisplayName;
+        if (source.ItemData == 0 && displayName is null && lore.Length == 0)
+        {
+            return ItemMetaSnapshot.Empty;
+        }
+
+        return new ItemMetaSnapshot(source.ItemData, displayName, lore);
     }
 
     private BlockSnapshot? ReadPlaceSnapshot(

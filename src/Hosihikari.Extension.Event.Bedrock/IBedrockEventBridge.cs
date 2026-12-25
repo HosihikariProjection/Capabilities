@@ -86,6 +86,24 @@ internal sealed class BedrockEvent
     /// <summary>The item count, for drop and pickup events.</summary>
     public int Amount { get; init; }
 
+    /// <summary>The stack's legacy data/aux value, for drop and pickup events on version 6 shims.</summary>
+    public int ItemData { get; init; }
+
+    /// <summary>
+    /// The favored destination slot hint for pickup, or <c>-1</c> when unknown, for drop events
+    /// and on older shims.
+    /// </summary>
+    public int ItemSlot { get; init; } = -1;
+
+    /// <summary>The stack's custom display name, for drop and pickup events.</summary>
+    public string ItemDisplayName { get; init; } = string.Empty;
+
+    /// <summary>
+    /// The stack's lore lines as a JSON array string, for drop and pickup events on version 6
+    /// shims.
+    /// </summary>
+    public string ItemLore { get; init; } = string.Empty;
+
     /// <summary>Whether an interaction targeted a block.</summary>
     public bool HasBlock { get; init; }
 

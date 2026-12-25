@@ -31,6 +31,11 @@ namespace Hosihikari.Extension.Event.Bedrock;
 /// with its JSON parameter array after the version 4 record. A version 4 shim is still accepted;
 /// the death event carries no killer entity type/id and no death message.
 /// </para>
+/// <para>
+/// Version 6 appends the drop/pickup item metadata and slot hint after the version 5 record. A
+/// version 5 shim is still accepted; drop and pickup carry no metadata and the slot stays
+/// <c>-1</c>.
+/// </para>
 /// </remarks>
 internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
 {
@@ -41,12 +46,13 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
     private const string DetachExport = "hosihikari_bedrock_event_detach";
     private const string LastErrorExport = "hosihikari_bedrock_event_last_error";
 
-    private const uint EventVersion = 5;
+    private const uint EventVersion = 6;
     private const uint Version1Size = 96;
     private const uint Version2Size = 280;
     private const uint Version3Size = 304;
     private const uint Version4Size = 392;
     private const uint Version5Size = 448;
+    private const uint Version6Size = 488;
 
     private readonly nint _library;
     private readonly Action<string> _log;
@@ -197,6 +203,12 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                 return;
             }
 
+            var hasItemMeta = native->Version >= 6;
+            if (hasItemMeta && native->Size < Version6Size)
+            {
+                return;
+            }
+
             var sink = _sink;
             if (sink is null)
             {
@@ -227,6 +239,10 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
             var blockStates = string.Empty;
             var itemType = string.Empty;
             var amount = 0;
+            var itemData = 0;
+            var itemSlot = -1;
+            var itemDisplayName = string.Empty;
+            var itemLore = string.Empty;
             var hasBlock = false;
             var interactAction = 0;
             var face = -1;
@@ -343,6 +359,16 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                         z = native->Z;
                         itemType = Decode(native->ItemType);
                         amount = native->Amount;
+                        if (hasItemMeta)
+                        {
+                            itemData = native->ItemData;
+                            itemSlot = kind == BedrockEventKind.PlayerPickupItem
+                                ? native->ItemSlot
+                                : -1;
+                            itemDisplayName = Decode(native->ItemDisplayName);
+                            itemLore = Decode(native->ItemLore);
+                        }
+
                         break;
                 }
             }
@@ -366,6 +392,10 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                 BlockStates = blockStates,
                 ItemType = itemType,
                 Amount = amount,
+                ItemData = itemData,
+                ItemSlot = itemSlot,
+                ItemDisplayName = itemDisplayName,
+                ItemLore = itemLore,
                 HasBlock = hasBlock,
                 InteractAction = interactAction,
                 Face = face,
@@ -531,4 +561,10 @@ internal struct NativeEvent
     public NativeStringView KillerEntityType;
     public NativeStringView DeathMessage;
     public NativeStringView DeathMessageParameters;
+
+    // Version 6 additions, in declaration order at the tail of the version 5 record.
+    public int ItemData;
+    public int ItemSlot;
+    public NativeStringView ItemDisplayName;
+    public NativeStringView ItemLore;
 }

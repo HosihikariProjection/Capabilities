@@ -61,4 +61,12 @@ internal sealed class EndstoneContainerRecord
 
     /// <summary>The container-side slot index, or -1 when the shim did not report one.</summary>
     public int Slot { get; init; } = -1;
+
+    /// <summary>
+    /// The paired player-inventory slot index, or -1 when the shim could not pair one uniquely.
+    /// </summary>
+    public int PlayerSlot { get; init; } = -1;
+
+    /// <summary>The moved stack's metadata snapshot, or empty when the record did not carry one.</summary>
+    public ItemMetaSnapshot Meta { get; init; } = ItemMetaSnapshot.Empty;
 }
