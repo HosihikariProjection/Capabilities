@@ -5419,6 +5419,7 @@ Check(
             X = 30,
             Y = 31,
             Z = 32,
+            ContainerTypeId = 10,
             EntityId = 4242,
         }
     );
@@ -5457,6 +5458,56 @@ Check(
             HasBlock: false,
             ContainerType: "",
             EntityId: 4242,
+        }
+    );
+
+    inventoryBridge.Emit(
+        new EndstoneInventoryRecord
+        {
+            PlayerName = "Alex",
+            PlayerXuid = "12345",
+            World = "Overworld",
+            Kind = 0,
+            HasBlock = false,
+            ContainerTypeId = -1,
+            EntityId = -923417968639,
+        }
+    );
+    var inventoryOpenedInventoryScreen = inventoryBus
+        .Published.OfType<InventoryOpenEvent>()
+        .Last();
+    Check(
+        "an Endstone player inventory open publishes zero container fields",
+        inventoryOpenedInventoryScreen is
+        {
+            World: "Overworld",
+            X: 0,
+            Y: 0,
+            Z: 0,
+            HasBlock: false,
+            ContainerType: "",
+            EntityId: 0,
+        }
+    );
+    inventoryBridge.Emit(
+        new EndstoneInventoryRecord
+        {
+            PlayerName = "Alex",
+            PlayerXuid = "12345",
+            Kind = 1,
+        }
+    );
+    Check(
+        "an Endstone inventory close remembers the player inventory screen",
+        inventoryBus.Published.OfType<InventoryCloseEvent>().Last() is
+        {
+            World: "Overworld",
+            X: 0,
+            Y: 0,
+            Z: 0,
+            HasBlock: false,
+            ContainerType: "",
+            EntityId: 0,
         }
     );
 
