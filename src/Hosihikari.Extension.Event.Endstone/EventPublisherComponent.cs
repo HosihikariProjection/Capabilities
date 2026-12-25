@@ -1480,6 +1480,8 @@ public sealed class EventPublisherComponent : ICarrierComponent
             teleport.FromLocation = ToIdiomaticLocation(contract.From);
         }
 
+        var rotationChanged =
+            contract.To.Yaw != toLocation.Yaw || contract.To.Pitch != toLocation.Pitch;
         if (!ReferenceEquals(contract.To, toLocation))
         {
             teleport.ToLocation = ToIdiomaticLocation(contract.To);
@@ -1488,6 +1490,15 @@ public sealed class EventPublisherComponent : ICarrierComponent
         if (contract.IsCancelled)
         {
             teleport.Cancel();
+            return;
+        }
+
+        // Endstone's teleport hook passes only the destination coordinates to the native
+        // teleport and ignores the event's rotation, so apply a rewritten destination rotation
+        // to the player before the teleport proceeds.
+        if (rotationChanged)
+        {
+            player.AsActor()?.Interop.setRotation(contract.To.Yaw, contract.To.Pitch);
         }
     }
 
