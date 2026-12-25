@@ -8,7 +8,11 @@ namespace Hosihikari.Extension.Event;
 /// <see cref="From"/> or <see cref="To"/>; the adapter writes replacements back when the carrier
 /// exposes writable locations (Endstone does; a replacement destination teleports the player
 /// there). The world name of a replacement location is informational: the carrier keeps the
-/// player's current dimension and applies the position and rotation.
+/// player's current dimension and applies the position and rotation. Endstone's teleport hook
+/// forwards only the destination coordinates to the native teleport, so the adapter applies a
+/// changed destination rotation to the player before the teleport proceeds; cancelling keeps the
+/// position but does not roll back a rotation already applied by the triggering command, and the
+/// event's <see cref="From"/> already carries that rotation.
 /// </remarks>
 public sealed class PlayerTeleportEvent : CancellableExtensionEvent
 {
