@@ -6,6 +6,9 @@ namespace Hosihikari.Extension.Event;
 /// <remarks>
 /// Cancelling asks the carrier to restore the previous slot (<see cref="PreviousSlot"/>).
 /// Slot indices are the carrier's hotbar indices (<c>0</c> through <c>8</c> on Bedrock).
+/// Endstone raises this event only for the <c>mob_equipment</c> packet (not
+/// <c>player_hotbar</c>), and an accepted slot reaches the native held slot on a following
+/// movement input tick.
 /// </remarks>
 public sealed class PlayerItemHeldEvent : CancellableExtensionEvent
 {
