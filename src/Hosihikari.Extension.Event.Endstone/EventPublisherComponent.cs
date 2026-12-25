@@ -10,6 +10,7 @@ using ContractBlockPlace = Hosihikari.Extension.Event.BlockPlaceEvent;
 using ContractBlockSnapshot = Hosihikari.Extension.Event.BlockSnapshot;
 using ContractChat = Hosihikari.Extension.Event.PlayerChatEvent;
 using ContractCommand = Hosihikari.Extension.Event.PlayerCommandEvent;
+using ContractConsume = Hosihikari.Extension.Event.PlayerItemConsumeEvent;
 using ContractDamage = Hosihikari.Extension.Event.EntityDamageEvent;
 using ContractDeath = Hosihikari.Extension.Event.EntityDeathEvent;
 using ContractDropItem = Hosihikari.Extension.Event.PlayerDropItemEvent;
@@ -17,17 +18,24 @@ using ContractEntityContainer = Hosihikari.Extension.Event.EntityContainerTransa
 using ContractEquipmentSnapshot = Hosihikari.Extension.Event.EntityEquipmentSnapshot;
 using ContractGameMode = Hosihikari.Extension.Event.GameMode;
 using ContractGameModeChange = Hosihikari.Extension.Event.PlayerGameModeChangeEvent;
+using ContractHand = Hosihikari.Extension.Event.PlayerHand;
+using ContractHeld = Hosihikari.Extension.Event.PlayerItemHeldEvent;
 using ContractInteract = Hosihikari.Extension.Event.PlayerInteractEvent;
 using ContractInteractAction = Hosihikari.Extension.Event.PlayerInteractAction;
 using ContractInteractActor = Hosihikari.Extension.Event.PlayerInteractActorEvent;
 using ContractInteractActorAction = Hosihikari.Extension.Event.PlayerInteractActorAction;
 using ContractInteractActorAfter = Hosihikari.Extension.Event.PlayerInteractActorAfterEvent;
 using ContractJoin = Hosihikari.Extension.Event.PlayerJoinEvent;
+using ContractKick = Hosihikari.Extension.Event.PlayerKickEvent;
 using ContractLeave = Hosihikari.Extension.Event.PlayerLeaveEvent;
+using ContractLocation = Hosihikari.Extension.Event.PlayerLocation;
+using ContractLogin = Hosihikari.Extension.Event.PlayerLoginEvent;
+using ContractMove = Hosihikari.Extension.Event.PlayerMoveEvent;
 using ContractPickupItem = Hosihikari.Extension.Event.PlayerPickupItemEvent;
 using ContractRespawn = Hosihikari.Extension.Event.PlayerRespawnEvent;
 using ContractSignEdit = Hosihikari.Extension.Event.PlayerSignEditEvent;
 using ContractSignFace = Hosihikari.Extension.Event.SignFace;
+using ContractTeleport = Hosihikari.Extension.Event.PlayerTeleportEvent;
 using InteropActor = Hosihikari.Binding.Endstone.Interop.endstone.Actor;
 using InteropPlugin = Hosihikari.Binding.Endstone.Interop.endstone.Plugin;
 using InteropPlayer = Hosihikari.Binding.Endstone.Interop.endstone.Player;
@@ -69,6 +77,12 @@ namespace Hosihikari.Extension.Event.Endstone;
 /// back to the native event before the death fallback runs. <c>PlayerRespawnEvent</c> and
 /// <c>PlayerGameModeChangeEvent</c> feed the matching observation/cancellable contracts; only
 /// the game mode change is cancellable.
+/// </para>
+/// <para>
+/// <c>PlayerKickEvent</c>, <c>PlayerLoginEvent</c>, <c>PlayerMoveEvent</c>,
+/// <c>PlayerTeleportEvent</c>, <c>PlayerItemHeldEvent</c> and <c>PlayerItemConsumeEvent</c> feed
+/// their matching contracts; reasons, kick messages and move/teleport locations are writable
+/// and cancel writes back to the native event.
 /// </para>
 /// <para>
 /// <c>PlayerInteractActorEvent</c> carries the held main-hand item and the actor's pre-state
@@ -224,6 +238,29 @@ public sealed class EventPublisherComponent : ICarrierComponent
                     plugin,
                     "PlayerGameModeChangeEvent",
                     OnPlayerGameModeChange,
+                    scope: scope
+                )
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "PlayerKickEvent", OnPlayerKick, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "PlayerLoginEvent", OnPlayerLogin, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "PlayerMoveEvent", OnPlayerMove, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "PlayerTeleportEvent", OnPlayerTeleport, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "PlayerItemHeldEvent", OnPlayerItemHeld, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(
+                    plugin,
+                    "PlayerItemConsumeEvent",
+                    OnPlayerItemConsume,
                     scope: scope
                 )
             );
@@ -1354,6 +1391,149 @@ public sealed class EventPublisherComponent : ICarrierComponent
         }
     }
 
+    private void OnPlayerKick(NativeEvent native)
+    {
+        if (native.AsPlayerKick() is not { Player: { } player } kick)
+        {
+            return;
+        }
+
+        var reason = kick.Reason;
+        var contract = new ContractKick(new EndstonePlayerView(player), reason);
+        _bus?.Publish(contract);
+        if (!string.Equals(contract.Reason, reason, StringComparison.Ordinal))
+        {
+            kick.Reason = contract.Reason;
+        }
+
+        if (contract.IsCancelled)
+        {
+            kick.Cancel();
+        }
+    }
+
+    private void OnPlayerLogin(NativeEvent native)
+    {
+        if (native.AsPlayerLogin() is not { Player: { } player } login)
+        {
+            return;
+        }
+
+        var message = login.KickMessage;
+        var contract = new ContractLogin(new EndstonePlayerView(player), message);
+        _bus?.Publish(contract);
+        if (!string.Equals(contract.KickMessage, message, StringComparison.Ordinal))
+        {
+            login.KickMessage = contract.KickMessage;
+        }
+
+        if (contract.IsCancelled)
+        {
+            login.Cancel();
+        }
+    }
+
+    private void OnPlayerMove(NativeEvent native)
+    {
+        if (native.AsPlayerMove() is not { Player: { } player } move)
+        {
+            return;
+        }
+
+        var fromLocation = MapLocation(move.FromLocation);
+        var toLocation = MapLocation(move.ToLocation);
+        var contract = new ContractMove(new EndstonePlayerView(player), fromLocation, toLocation);
+        _bus?.Publish(contract);
+        if (!ReferenceEquals(contract.From, fromLocation))
+        {
+            move.FromLocation = ToIdiomaticLocation(contract.From);
+        }
+
+        if (!ReferenceEquals(contract.To, toLocation))
+        {
+            move.ToLocation = ToIdiomaticLocation(contract.To);
+        }
+
+        if (contract.IsCancelled)
+        {
+            move.Cancel();
+        }
+    }
+
+    private void OnPlayerTeleport(NativeEvent native)
+    {
+        if (native.AsPlayerTeleport() is not { Player: { } player } teleport)
+        {
+            return;
+        }
+
+        var fromLocation = MapLocation(teleport.FromLocation);
+        var toLocation = MapLocation(teleport.ToLocation);
+        var contract = new ContractTeleport(
+            new EndstonePlayerView(player),
+            fromLocation,
+            toLocation
+        );
+        _bus?.Publish(contract);
+        if (!ReferenceEquals(contract.From, fromLocation))
+        {
+            teleport.FromLocation = ToIdiomaticLocation(contract.From);
+        }
+
+        if (!ReferenceEquals(contract.To, toLocation))
+        {
+            teleport.ToLocation = ToIdiomaticLocation(contract.To);
+        }
+
+        if (contract.IsCancelled)
+        {
+            teleport.Cancel();
+        }
+    }
+
+    private void OnPlayerItemHeld(NativeEvent native)
+    {
+        if (native.AsPlayerItemHeld() is not { Player: { } player } held)
+        {
+            return;
+        }
+
+        var contract = new ContractHeld(
+            new EndstonePlayerView(player),
+            held.PreviousSlot,
+            held.NewSlot
+        );
+        _bus?.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            held.Cancel();
+        }
+    }
+
+    private void OnPlayerItemConsume(NativeEvent native)
+    {
+        if (native.AsPlayerItemConsume() is not { Player: { } player } consume)
+        {
+            return;
+        }
+
+        var item = consume.Item;
+        var itemType = item?.TypeId ?? string.Empty;
+        var amount = item?.Amount ?? 0;
+        item?.Dispose();
+        var contract = new ContractConsume(
+            new EndstonePlayerView(player),
+            itemType,
+            amount,
+            MapHand(consume.Hand)
+        );
+        _bus?.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            consume.Cancel();
+        }
+    }
+
     private void OnActorDeath(NativeEvent native)
     {
         if (native.AsActorDeath() is not { Actor: { } actor } death)
@@ -1452,6 +1632,31 @@ public sealed class EventPublisherComponent : ICarrierComponent
                 "Unknown game mode."
             ),
         };
+
+    internal static ContractHand MapHand(Hosihikari.Binding.Endstone.PlayerHand hand) =>
+        hand switch
+        {
+            Hosihikari.Binding.Endstone.PlayerHand.MainHand => ContractHand.MainHand,
+            Hosihikari.Binding.Endstone.PlayerHand.OffHand => ContractHand.OffHand,
+            _ => throw new ArgumentOutOfRangeException(nameof(hand), hand, "Unknown player hand."),
+        };
+
+    internal static ContractLocation MapLocation(Hosihikari.Binding.Endstone.PlayerLocation location)
+    {
+        ArgumentNullException.ThrowIfNull(location);
+        return new ContractLocation(
+            location.World,
+            location.X,
+            location.Y,
+            location.Z,
+            location.Yaw,
+            location.Pitch
+        );
+    }
+
+    private static Hosihikari.Binding.Endstone.PlayerLocation ToIdiomaticLocation(
+        ContractLocation location
+    ) => new(location.World, location.X, location.Y, location.Z, location.Yaw, location.Pitch);
 
     private void OnActorRemove(NativeEvent native)
     {

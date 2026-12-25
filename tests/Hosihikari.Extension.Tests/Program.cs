@@ -899,6 +899,220 @@ Check(
             == GameMode.Spectator
 );
 Check(
+    "player hand mirrors the Endstone values",
+    (int)PlayerHand.MainHand == 0 && (int)PlayerHand.OffHand == 1
+);
+Check(
+    "player location keeps its values",
+    new PlayerLocation("Overworld", 1.5f, 64.0f, -2.5f, 90.0f, -15.0f) is
+    {
+        World: "Overworld",
+        X: 1.5f,
+        Y: 64.0f,
+        Z: -2.5f,
+        Yaw: 90.0f,
+        Pitch: -15.0f,
+    }
+);
+Check(
+    "player location rejects a null world",
+    Throws<ArgumentNullException>(() => new PlayerLocation(null!, 0, 0, 0))
+);
+var kick = new PlayerKickEvent(new FakePlayer(), "Kicked");
+Check("kick keeps its player", kick.Player.Name == "Steve");
+Check("kick keeps its reason", kick.Reason == "Kicked");
+Check("kick starts uncancelled", !kick.IsCancelled);
+kick.Reason = "Changed";
+kick.Cancel();
+Check("kick rewrites its reason and cancels", kick.Reason == "Changed" && kick.IsCancelled);
+Check(
+    "kick rejects a null player",
+    Throws<ArgumentNullException>(() => new PlayerKickEvent(null!, "Kicked"))
+);
+Check(
+    "kick rejects a null reason",
+    Throws<ArgumentNullException>(() => new PlayerKickEvent(new FakePlayer(), null!))
+);
+Check(
+    "kick rejects a null reason write",
+    Throws<ArgumentNullException>(() => kick.Reason = null!)
+);
+var login = new PlayerLoginEvent(new FakePlayer());
+Check("login keeps its player", login.Player.Name == "Steve");
+Check("login starts with an empty kick message", login.KickMessage == string.Empty);
+Check("login starts uncancelled", !login.IsCancelled);
+login.KickMessage = "Server full";
+login.Cancel();
+Check(
+    "login rewrites its kick message and cancels",
+    login.KickMessage == "Server full" && login.IsCancelled
+);
+Check(
+    "login rejects a null player",
+    Throws<ArgumentNullException>(() => new PlayerLoginEvent(null!))
+);
+Check(
+    "login rejects a null kick message",
+    Throws<ArgumentNullException>(() => new PlayerLoginEvent(new FakePlayer(), null!))
+);
+Check(
+    "login rejects a null kick message write",
+    Throws<ArgumentNullException>(() => login.KickMessage = null!)
+);
+var fromLocation = new PlayerLocation("Overworld", 1.5f, 64.0f, -2.5f, 90.0f, -15.0f);
+var toLocation = new PlayerLocation("Overworld", 2.5f, 64.0f, -1.5f, 95.0f, 10.0f);
+var move = new PlayerMoveEvent(new FakePlayer(), fromLocation, toLocation);
+Check("move keeps its player", move.Player.Name == "Steve");
+Check(
+    "move keeps its locations",
+    ReferenceEquals(move.From, fromLocation) && ReferenceEquals(move.To, toLocation)
+);
+Check("move starts uncancelled", !move.IsCancelled);
+var replacementFrom = new PlayerLocation("Overworld", 0.0f, 63.0f, 0.0f);
+var replacementTo = new PlayerLocation("Overworld", 5.0f, 65.0f, 5.0f, 180.0f, 0.0f);
+move.From = replacementFrom;
+move.To = replacementTo;
+move.Cancel();
+Check(
+    "move rewrites its locations and cancels",
+    ReferenceEquals(move.From, replacementFrom)
+        && ReferenceEquals(move.To, replacementTo)
+        && move.IsCancelled
+);
+Check(
+    "move rejects a null player",
+    Throws<ArgumentNullException>(() =>
+        new PlayerMoveEvent(null!, fromLocation, toLocation)
+    )
+);
+Check(
+    "move rejects null locations",
+    Throws<ArgumentNullException>(() => new PlayerMoveEvent(new FakePlayer(), null!, toLocation))
+        && Throws<ArgumentNullException>(() =>
+            new PlayerMoveEvent(new FakePlayer(), fromLocation, null!)
+        )
+);
+Check(
+    "move rejects null location writes",
+    Throws<ArgumentNullException>(() => move.From = null!)
+        && Throws<ArgumentNullException>(() => move.To = null!)
+);
+var teleport = new PlayerTeleportEvent(new FakePlayer(), fromLocation, toLocation);
+Check("teleport keeps its player", teleport.Player.Name == "Steve");
+Check(
+    "teleport keeps its locations",
+    ReferenceEquals(teleport.From, fromLocation) && ReferenceEquals(teleport.To, toLocation)
+);
+Check("teleport starts uncancelled", !teleport.IsCancelled);
+teleport.From = replacementFrom;
+teleport.To = replacementTo;
+teleport.Cancel();
+Check(
+    "teleport rewrites its locations and cancels",
+    ReferenceEquals(teleport.From, replacementFrom)
+        && ReferenceEquals(teleport.To, replacementTo)
+        && teleport.IsCancelled
+);
+Check(
+    "teleport rejects a null player",
+    Throws<ArgumentNullException>(() =>
+        new PlayerTeleportEvent(null!, fromLocation, toLocation)
+    )
+);
+Check(
+    "teleport rejects null locations",
+    Throws<ArgumentNullException>(() =>
+        new PlayerTeleportEvent(new FakePlayer(), null!, toLocation)
+    )
+        && Throws<ArgumentNullException>(() =>
+            new PlayerTeleportEvent(new FakePlayer(), fromLocation, null!)
+        )
+);
+Check(
+    "teleport rejects null location writes",
+    Throws<ArgumentNullException>(() => teleport.From = null!)
+        && Throws<ArgumentNullException>(() => teleport.To = null!)
+);
+var held = new PlayerItemHeldEvent(new FakePlayer(), 2, 5);
+Check("item held keeps its player", held.Player.Name == "Steve");
+Check("item held keeps its slots", held.PreviousSlot == 2 && held.NewSlot == 5);
+Check("item held starts uncancelled", !held.IsCancelled);
+held.Cancel();
+Check("item held cancels", held.IsCancelled);
+Check(
+    "item held rejects a null player",
+    Throws<ArgumentNullException>(() => new PlayerItemHeldEvent(null!, 0, 1))
+);
+var consume = new PlayerItemConsumeEvent(
+    new FakePlayer(),
+    "minecraft:apple",
+    1,
+    PlayerHand.MainHand
+);
+Check("item consume keeps its player", consume.Player.Name == "Steve");
+Check(
+    "item consume keeps its item and hand",
+    consume.ItemType == "minecraft:apple"
+        && consume.Amount == 1
+        && consume.Hand == PlayerHand.MainHand
+);
+Check("item consume starts uncancelled", !consume.IsCancelled);
+consume.Cancel();
+Check("item consume cancels", consume.IsCancelled);
+Check(
+    "item consume rejects a null player or item type",
+    Throws<ArgumentNullException>(() =>
+        new PlayerItemConsumeEvent(null!, "minecraft:apple", 1, PlayerHand.MainHand)
+    )
+        && Throws<ArgumentNullException>(() =>
+            new PlayerItemConsumeEvent(new FakePlayer(), null!, 1, PlayerHand.MainHand)
+        )
+);
+Check(
+    "item consume rejects an unknown hand",
+    Throws<ArgumentOutOfRangeException>(() =>
+        new PlayerItemConsumeEvent(
+            new FakePlayer(),
+            "minecraft:apple",
+            1,
+            (PlayerHand)99
+        )
+    )
+);
+Check(
+    "Endstone player hand maps onto the contract enum",
+    EndstoneEventPublisher.MapHand(Hosihikari.Binding.Endstone.PlayerHand.MainHand)
+        == PlayerHand.MainHand
+        && EndstoneEventPublisher.MapHand(Hosihikari.Binding.Endstone.PlayerHand.OffHand)
+            == PlayerHand.OffHand
+        && Throws<ArgumentOutOfRangeException>(() =>
+            EndstoneEventPublisher.MapHand((Hosihikari.Binding.Endstone.PlayerHand)99)
+        )
+);
+var mappedLocation = EndstoneEventPublisher.MapLocation(
+    new Hosihikari.Binding.Endstone.PlayerLocation(
+        "Overworld",
+        1.5f,
+        64.0f,
+        -2.5f,
+        90.0f,
+        -15.0f
+    )
+);
+Check(
+    "Endstone location maps onto the contract snapshot",
+    mappedLocation is
+    {
+        World: "Overworld",
+        X: 1.5f,
+        Y: 64.0f,
+        Z: -2.5f,
+        Yaw: 90.0f,
+        Pitch: -15.0f,
+    }
+        && Throws<ArgumentNullException>(() => EndstoneEventPublisher.MapLocation(null!))
+);
+Check(
     "Endstone interact-actor actions classify state changes",
     EndstoneEventPublisher.MapInteractActorAction(false, false, true, false)
         == PlayerInteractActorAction.Shear
