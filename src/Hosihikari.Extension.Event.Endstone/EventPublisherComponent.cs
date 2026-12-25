@@ -71,10 +71,11 @@ namespace Hosihikari.Extension.Event.Endstone;
 /// </para>
 /// <para>
 /// <c>InventoryOpenEvent</c>, <c>InventoryCloseEvent</c>, <c>InventoryClickEvent</c> and
-/// <c>CraftItemEvent</c> likewise arrive through the shim's inventory bridge, attached after the
-/// listeners register; when the loaded shim predates those exports the attach is logged and the
-/// other events stay available. Drop and pickup contracts carry the item stack's data value,
-/// display name, lore and (where the carrier reports it) slot.
+/// <c>CraftItemEvent</c> likewise arrive through the shim's inventory bridge, attached on the next
+/// server tick after the listeners register (the player-gameplay handler exists once the server
+/// level loads); when the loaded shim predates those exports the attach is logged and the other
+/// events stay available. Drop and pickup contracts carry the item stack's data value, display
+/// name, lore and (where the carrier reports it) slot.
 /// </para>
 /// <para>
 /// On Endstone 0.11.16 the native <c>ActorDeathEvent</c> is driven by <c>ActorKilledEvent</c>,
@@ -382,28 +383,61 @@ public sealed class EventPublisherComponent : ICarrierComponent
 
     private void LogEntityContainer(string message) => _logger?.LogWarning("{Message}", message);
 
-    /// <summary>Attaches the inventory bridge; a shim without those exports leaves events on.</summary>
+    /// <summary>
+    /// Schedules the inventory bridge; the player-gameplay handler exists only once the server
+    /// level loads, after the plugins enable.
+    /// </summary>
+    /// <remarks>A shim without the exports logs and leaves the other events available.</remarks>
     private void StartInventory()
     {
         var bus = _bus;
-        if (bus is null || _inventoryService is not null)
+        var plugin = _plugin;
+        if (bus is null || plugin is null || _inventoryService is not null)
         {
             return;
         }
 
+        EndstoneInventoryService service;
         try
         {
             var bridge = new EndstoneInventoryBridge(
                 EndstoneInventoryBridge.DefaultPath,
                 LogInventory
             );
-            var service = new EndstoneInventoryService(
+            service = new EndstoneInventoryService(
                 bridge,
                 bus,
                 ResolveContainerPlayer,
                 ResolveContainerType,
                 LogInventory
             );
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogWarning(exception, "The inventory event bridge could not be loaded.");
+            return;
+        }
+
+        try
+        {
+            var executor = _afterExecutor ??= new ServerExecutor(plugin);
+            executor.Post(() => StartInventoryNow(service));
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogWarning(exception, "The inventory event bridge could not be scheduled.");
+        }
+    }
+
+    private void StartInventoryNow(EndstoneInventoryService service)
+    {
+        if (_bus is null || _inventoryService is not null)
+        {
+            return;
+        }
+
+        try
+        {
             service.Start();
             _inventoryService = service;
         }
