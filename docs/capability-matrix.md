@@ -540,9 +540,16 @@ version 3 records as before. Decisions travel in the record's `cancel` flag and 
 and a changed amount rewrites the container-side action and its uniquely paired player action
 before execution (unpaired or out-of-range writebacks fall back to the original amount). A shim
 that only sends version 3 records keeps the post-success events and simply never raises the
-changing event. The contract, v4 decode/writeback and service decisions are unit-tested; live
-cancellation/writeback verification is pending the formal payload smoke. `ItemType`/`Meta`
-replacement is not supported in this batch, and LeviLamina/self-hosted Bedrock do not publish it yet.
+changing event. The contract, v4 decode/writeback and service decisions are unit-tested and
+live-verified by Proton's M1.2-b Endstone smoke on Endstone 0.11.16 + BDS 1.26.65.1 (payload
+Shim `4f8c3c3f…`, Extension.Event.Endstone `d610a39b…`; 24 PASS + 1 SKIP): cancelling a 3-bread
+chest store publishes the changing event, suppresses the success event, and leaves the player
+with all 3 bread and the chest empty after resync with no ghost items; a two-change transaction
+(golden_apple×3→2, diamond×4→1) arrives in order with slots, paired player slots and metadata,
+writes both quantities back, and the success events report 2 and 1 while both sides resync to the
+expected counts. The existing 16 inventory cases still pass and `CraftItemEvent` remains the
+1.26.65 SKIP gap. `ItemType`/`Meta` replacement is not supported in this batch, and
+LeviLamina/self-hosted Bedrock do not publish it yet.
 
 The same catalog carries four observation-only inventory contracts published on Endstone through
 the shim's inventory bridge (`hosihikari_endstone_inventory_attach`/`_detach`/`_last_error`;
