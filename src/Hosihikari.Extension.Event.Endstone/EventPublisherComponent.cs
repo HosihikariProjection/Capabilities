@@ -66,8 +66,10 @@ namespace Hosihikari.Extension.Event.Endstone;
 /// </para>
 /// <para>
 /// Container transactions arrive through the shim's container bridge rather than the loader event
-/// bus: the bridge is attached after the listeners register and detached on stop. A failed
-/// attach is logged and leaves the other events available.
+/// bus: the bridge is attached after the listeners register and detached on stop. The shim raises
+/// each transaction before execution through the transaction-level changing event so handlers can
+/// cancel it or rewrite moved quantities, then reports successful per-stack changes afterwards. A
+/// failed attach is logged and leaves the other events available.
 /// </para>
 /// <para>
 /// <c>InventoryOpenEvent</c>, <c>InventoryCloseEvent</c>, <c>InventoryClickEvent</c> and

@@ -4,13 +4,16 @@ using ContractContainerAction = Hosihikari.Extension.Event.ContainerTransactionA
 
 namespace Hosihikari.Extension.Event.Endstone;
 
-/// <summary>Turns completed container transactions into bus contract events.</summary>
+/// <summary>Turns container transactions into bus contract events.</summary>
 /// <remarks>
-/// The shim reports each container-side stack change after a successful
-/// <c>InventoryTransaction::executeFull</c>; this service resolves the player view, maps the
-/// action and publishes one <see cref="ContractContainer"/> per record. Unreadable container
-/// coordinates still publish with zero coordinates and an empty container type. Every failure
-/// is logged and swallowed so no exception crosses the native callback.
+/// Before the shim executes a transaction it reports every container-side change together; this
+/// service publishes one <see cref="ContainerTransactionChangingEvent"/> per transaction and
+/// writes the handler's cancel decision and quantity replacements back to the shim. After a
+/// successful <c>InventoryTransaction::executeFull</c> the shim reports each container-side stack
+/// change; this service resolves the player view, maps the action and publishes one
+/// <see cref="ContractContainer"/> per record. Unreadable container coordinates still publish with
+/// zero coordinates and an empty container type. Every failure is logged and swallowed so no
+/// exception crosses the native callback.
 /// </remarks>
 internal sealed class EndstoneContainerService
 {
@@ -65,7 +68,7 @@ internal sealed class EndstoneContainerService
             }
         }
 
-        var result = _bridge.Attach(OnRecord);
+        var result = _bridge.Attach(OnRecord, OnChanging);
         if (result != 0)
         {
             Volatile.Write(ref _running, 0);
@@ -102,7 +105,7 @@ internal sealed class EndstoneContainerService
 
         try
         {
-            ContractContainerAction action;
+            ContainerTransactionAction action;
             switch (record.Action)
             {
                 case ActionAdded:
@@ -116,25 +119,26 @@ internal sealed class EndstoneContainerService
                     return;
             }
 
-            var player = _resolvePlayer(record.PlayerName, record.PlayerXuid);
-            var hasBlock = record.HasBlock;
-            var x = hasBlock ? record.X : 0;
-            var y = hasBlock ? record.Y : 0;
-            var z = hasBlock ? record.Z : 0;
-            var containerType = hasBlock
-                ? _resolveContainerType(record.World, x, y, z) ?? string.Empty
-                : string.Empty;
+            var fields = ResolveFields(
+                record.PlayerName,
+                record.PlayerXuid,
+                record.World,
+                record.HasBlock,
+                record.X,
+                record.Y,
+                record.Z
+            );
             _bus.Publish(
                 new ContractContainer(
-                    player,
-                    record.World,
-                    x,
-                    y,
-                    z,
+                    fields.Player,
+                    fields.World,
+                    fields.X,
+                    fields.Y,
+                    fields.Z,
                     record.ItemType,
                     record.Amount,
                     action,
-                    containerType,
+                    fields.ContainerType,
                     record.Slot,
                     record.PlayerSlot,
                     record.Meta
@@ -145,5 +149,117 @@ internal sealed class EndstoneContainerService
         {
             _log($"A container transaction callback threw: {exception}");
         }
+    }
+
+    private void OnChanging(EndstoneContainerTransactionRecord record)
+    {
+        if (Volatile.Read(ref _running) == 0 || Volatile.Read(ref _stopped) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var mapped = new ContainerTransactionChange?[record.Changes.Count];
+            var changes = new List<ContainerTransactionChange>(record.Changes.Count);
+            for (var index = 0; index < record.Changes.Count; index++)
+            {
+                var change = record.Changes[index];
+                if (change.Amount < 1)
+                {
+                    _log($"Ignoring a container transaction change with amount {change.Amount}.");
+                    continue;
+                }
+
+                ContainerTransactionAction action;
+                switch (change.Action)
+                {
+                    case ActionAdded:
+                        action = ContractContainerAction.Added;
+                        break;
+                    case ActionRemoved:
+                        action = ContractContainerAction.Removed;
+                        break;
+                    default:
+                        _log(
+                            $"Ignoring a container transaction change with unknown action {change.Action}."
+                        );
+                        continue;
+                }
+
+                var mappedChange = new ContainerTransactionChange(
+                    change.ItemType,
+                    change.Amount,
+                    action,
+                    change.Slot,
+                    change.PlayerSlot,
+                    change.Meta
+                );
+                mapped[index] = mappedChange;
+                changes.Add(mappedChange);
+            }
+
+            if (changes.Count == 0)
+            {
+                return;
+            }
+
+            var fields = ResolveFields(
+                record.PlayerName,
+                record.PlayerXuid,
+                record.World,
+                record.HasBlock,
+                record.X,
+                record.Y,
+                record.Z
+            );
+            var contract = new ContainerTransactionChangingEvent(
+                fields.Player,
+                fields.World,
+                fields.X,
+                fields.Y,
+                fields.Z,
+                fields.ContainerType,
+                changes
+            );
+            _bus.Publish(contract);
+            record.Cancel = contract.IsCancelled;
+            for (var index = 0; index < mapped.Length; index++)
+            {
+                if (mapped[index] is { } change)
+                {
+                    record.Changes[index].WriteAmount = change.Amount;
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            _log($"A container transaction before-execution callback threw: {exception}");
+            record.Cancel = false;
+            foreach (var change in record.Changes)
+            {
+                change.WriteAmount = change.Amount;
+            }
+        }
+    }
+
+    private (IPlayerView Player, string World, int X, int Y, int Z, string ContainerType) ResolveFields(
+        string playerName,
+        string playerXuid,
+        string world,
+        bool hasBlock,
+        int x,
+        int y,
+        int z
+    )
+    {
+        var player = _resolvePlayer(playerName, playerXuid);
+        if (!hasBlock)
+        {
+            return (player, world, 0, 0, 0, string.Empty);
+        }
+
+        var containerType = _resolveContainerType(world, x, y, z) ?? string.Empty;
+        return (player, world, x, y, z, containerType);
     }
 }

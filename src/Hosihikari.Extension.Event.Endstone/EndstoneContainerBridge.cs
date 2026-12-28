@@ -25,8 +25,11 @@ internal sealed unsafe class EndstoneContainerBridge : IEndstoneContainerBridge
 
     private const uint Version2 = 2;
     private const uint Version3 = 3;
+    private const uint Version4 = 4;
     private const uint Version2Size = 120;
     private const uint Version3Size = 160;
+    private const uint TransactionSize = 104;
+    private const int MaxTransactionChanges = 4096;
 
     private readonly nint _library;
     private readonly Action<string> _log;
@@ -35,6 +38,7 @@ internal sealed unsafe class EndstoneContainerBridge : IEndstoneContainerBridge
     private readonly delegate* unmanaged[Cdecl]<nint> _lastError;
 
     private Action<EndstoneContainerRecord>? _sink;
+    private Action<EndstoneContainerTransactionRecord>? _changing;
     private GCHandle _handle;
 
     internal EndstoneContainerBridge(string shimPath, Action<string> log)
@@ -60,7 +64,10 @@ internal sealed unsafe class EndstoneContainerBridge : IEndstoneContainerBridge
         _log = log;
     }
 
-    public int Attach(Action<EndstoneContainerRecord> sink)
+    public int Attach(
+        Action<EndstoneContainerRecord> sink,
+        Action<EndstoneContainerTransactionRecord>? changing = null
+    )
     {
         ArgumentNullException.ThrowIfNull(sink);
         if (_handle.IsAllocated)
@@ -69,6 +76,7 @@ internal sealed unsafe class EndstoneContainerBridge : IEndstoneContainerBridge
         }
 
         _sink = sink;
+        _changing = changing;
         _handle = GCHandle.Alloc(this);
         var result = _attach(
             (nint)(delegate* unmanaged[Cdecl]<nint, NativeContainerEvent*, void>)&OnEvent,
@@ -77,6 +85,7 @@ internal sealed unsafe class EndstoneContainerBridge : IEndstoneContainerBridge
         if (result != 0)
         {
             _sink = null;
+            _changing = null;
             _handle.Free();
         }
 
@@ -94,6 +103,7 @@ internal sealed unsafe class EndstoneContainerBridge : IEndstoneContainerBridge
         // valid until after this call.
         _detach();
         _sink = null;
+        _changing = null;
         _handle.Free();
     }
 
@@ -191,6 +201,78 @@ internal sealed unsafe class EndstoneContainerBridge : IEndstoneContainerBridge
     /// <summary>Copies one record from a managed copy of the native layout.</summary>
     internal static EndstoneContainerRecord Decode(NativeContainerEvent native) => Decode(&native);
 
+    /// <summary>Copies one pre-execution transaction out of the shim's version 4 layout.</summary>
+    internal static EndstoneContainerTransactionRecord DecodeTransaction(
+        NativeContainerTransactionEvent native
+    )
+    {
+        var count = (int)Math.Min(native.ChangeCount, (uint)MaxTransactionChanges);
+        var changes = new EndstoneContainerChangeRecord[count];
+        unsafe
+        {
+            var pointer = (NativeContainerChange*)native.Changes;
+            for (var index = 0; index < count; index++)
+            {
+                if (pointer == null)
+                {
+                    changes[index] = new EndstoneContainerChangeRecord();
+                    continue;
+                }
+
+                var item = pointer[index];
+                changes[index] = new EndstoneContainerChangeRecord
+                {
+                    Slot = item.Slot,
+                    PlayerSlot = item.PlayerSlot,
+                    Amount = item.Amount,
+                    Action = item.Action,
+                    ItemType = DecodeString(item.ItemType),
+                    Meta = new ItemMetaSnapshot(
+                        item.ItemData,
+                        DecodeString(item.DisplayName),
+                        DecodeLore(DecodeString(item.Lore))
+                    ),
+                    WriteAmount = item.WriteAmount >= 1 ? item.WriteAmount : item.Amount,
+                };
+            }
+        }
+
+        return new EndstoneContainerTransactionRecord
+        {
+            Player = native.Player,
+            PlayerName = DecodeString(native.PlayerName),
+            PlayerXuid = DecodeString(native.PlayerXuid),
+            World = DecodeString(native.World),
+            ContainerId = native.ContainerId,
+            ContainerType = native.ContainerType,
+            X = native.X,
+            Y = native.Y,
+            Z = native.Z,
+            HasBlock = native.HasBlock != 0,
+            Changes = Array.AsReadOnly(changes),
+        };
+    }
+
+    /// <summary>Copies a changing sink's decision back into the shim's version 4 layout.</summary>
+    internal static void WriteTransactionDecision(
+        NativeContainerTransactionEvent* native,
+        EndstoneContainerTransactionRecord record
+    )
+    {
+        native->Cancel = record.Cancel ? 1 : 0;
+        var pointer = (NativeContainerChange*)native->Changes;
+        if (pointer == null)
+        {
+            return;
+        }
+
+        var count = (int)Math.Min(native->ChangeCount, (uint)record.Changes.Count);
+        for (var index = 0; index < count; index++)
+        {
+            pointer[index].WriteAmount = record.Changes[index].WriteAmount;
+        }
+    }
+
     private static string DecodeString(NativeContainerStringView view)
     {
         if (view.Data == 0 || view.Size == 0 || view.Size > int.MaxValue)
@@ -229,6 +311,20 @@ internal sealed unsafe class EndstoneContainerBridge : IEndstoneContainerBridge
 
         try
         {
+            if (native->Version == Version4)
+            {
+                if (native->Size < TransactionSize)
+                {
+                    _log(
+                        $"Ignoring a container transaction event with size {native->Size} and version {native->Version}."
+                    );
+                    return;
+                }
+
+                DispatchTransaction((NativeContainerTransactionEvent*)native);
+                return;
+            }
+
             if (
                 native->Version is < Version2 or > Version3
                 || native->Size < Version2Size
@@ -248,6 +344,27 @@ internal sealed unsafe class EndstoneContainerBridge : IEndstoneContainerBridge
         {
             _log($"A container transaction callback threw: {exception}");
         }
+    }
+
+    private void DispatchTransaction(NativeContainerTransactionEvent* native)
+    {
+        var sink = _changing;
+        if (sink == null || native->ChangeCount == 0)
+        {
+            return;
+        }
+
+        if (native->ChangeCount > MaxTransactionChanges || native->Changes == 0)
+        {
+            _log(
+                $"Ignoring a container transaction with {native->ChangeCount} changes."
+            );
+            return;
+        }
+
+        var record = DecodeTransaction(*native);
+        sink(record);
+        WriteTransactionDecision(native, record);
     }
 }
 
@@ -285,4 +402,42 @@ internal struct NativeContainerEvent
     public int ItemData;
     public NativeContainerStringView DisplayName;
     public NativeContainerStringView Lore;
+}
+
+/// <summary>One change in the shim's pre-execution container transaction record.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct NativeContainerChange
+{
+    public int Slot;
+    public int PlayerSlot;
+    public int Amount;
+    public int Action;
+    public int ItemData;
+    public int WriteAmount;
+    public int Reserved;
+    public int Padding;
+    public NativeContainerStringView ItemType;
+    public NativeContainerStringView DisplayName;
+    public NativeContainerStringView Lore;
+}
+
+/// <summary>The shim's version 4 pre-execution container transaction record.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct NativeContainerTransactionEvent
+{
+    public uint Size;
+    public uint Version;
+    public nint Player;
+    public NativeContainerStringView PlayerName;
+    public NativeContainerStringView PlayerXuid;
+    public NativeContainerStringView World;
+    public int X;
+    public int Y;
+    public int Z;
+    public int HasBlock;
+    public int ContainerId;
+    public int ContainerType;
+    public uint ChangeCount;
+    public int Cancel;
+    public nint Changes;
 }

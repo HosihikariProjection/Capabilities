@@ -1483,6 +1483,107 @@ Check(
     containerAdded is ExtensionEvent
         && !typeof(CancellableExtensionEvent).IsAssignableFrom(typeof(ContainerTransactionEvent))
 );
+var containerChange = new ContainerTransactionChange(
+    "minecraft:stone",
+    3,
+    ContainerTransactionAction.Added,
+    5,
+    21,
+    itemMeta
+);
+Check(
+    "a container transaction change keeps its fields",
+    containerChange is
+    {
+        ItemType: "minecraft:stone",
+        Amount: 3,
+        Action: ContainerTransactionAction.Added,
+        Slot: 5,
+        PlayerSlot: 21,
+    }
+        && ReferenceEquals(containerChange.Meta, itemMeta)
+);
+containerChange.Amount = 6;
+Check(
+    "a container transaction change accepts an amount writeback",
+    containerChange.Amount == 6
+);
+Check(
+    "a container transaction change rejects a non-positive amount",
+    Throws<ArgumentOutOfRangeException>(() => containerChange.Amount = 0)
+        && Throws<ArgumentOutOfRangeException>(() => containerChange.Amount = -1)
+        && Throws<ArgumentOutOfRangeException>(() =>
+            new ContainerTransactionChange("minecraft:stone", 0, ContainerTransactionAction.Added)
+        )
+);
+Check(
+    "a container transaction change rejects invalid slots and actions",
+    Throws<ArgumentOutOfRangeException>(() =>
+        new ContainerTransactionChange("minecraft:stone", 1, ContainerTransactionAction.Added, -2)
+    )
+        && Throws<ArgumentOutOfRangeException>(() =>
+            new ContainerTransactionChange(
+                "minecraft:stone",
+                1,
+                ContainerTransactionAction.Added,
+                0,
+                -2
+            )
+        )
+        && Throws<ArgumentOutOfRangeException>(() =>
+            new ContainerTransactionChange(
+                "minecraft:stone",
+                1,
+                (ContainerTransactionAction)99
+            )
+        )
+);
+var changingChangeList = new List<ContainerTransactionChange> { containerChange };
+var containerChanging = new ContainerTransactionChangingEvent(
+    new FakePlayer(),
+    "Overworld",
+    1,
+    2,
+    3,
+    "minecraft:chest",
+    changingChangeList
+);
+changingChangeList.Add(
+    new ContainerTransactionChange("minecraft:dirt", 1, ContainerTransactionAction.Removed)
+);
+Check(
+    "a container transaction changing event keeps its fields and copies its changes",
+    containerChanging is
+    {
+        X: 1,
+        Y: 2,
+        Z: 3,
+        ContainerType: "minecraft:chest",
+    }
+        && containerChanging.Player.Name == "Steve"
+        && containerChanging.World == "Overworld"
+        && containerChanging.Changes.Count == 1
+        && ReferenceEquals(containerChanging.Changes[0], containerChange)
+);
+containerChanging.Cancel();
+Check(
+    "a container transaction changing event is cancellable",
+    containerChanging is CancellableExtensionEvent && containerChanging.IsCancelled
+);
+Check(
+    "a container transaction changing event rejects empty changes",
+    Throws<ArgumentException>(() =>
+        new ContainerTransactionChangingEvent(
+            new FakePlayer(),
+            "Overworld",
+            0,
+            0,
+            0,
+            "minecraft:chest",
+            []
+        )
+    )
+);
 var frameContainerAdded = new EntityContainerTransactionEvent(
     new FakePlayer(),
     "Overworld",
@@ -4529,6 +4630,173 @@ Check(
         }
     }
 
+    Check(
+        "the Endstone container transaction record is 104 bytes",
+        Marshal.SizeOf<NativeContainerTransactionEvent>() == 104
+    );
+    Check(
+        "the Endstone container transaction change is 80 bytes",
+        Marshal.SizeOf<NativeContainerChange>() == 80
+    );
+    Check(
+        "the Endstone container transaction fields keep their offsets",
+        Marshal.OffsetOf<NativeContainerTransactionEvent>(
+                nameof(NativeContainerTransactionEvent.Player)
+            )
+            .ToInt32() == 8
+            && Marshal.OffsetOf<NativeContainerTransactionEvent>(
+                nameof(NativeContainerTransactionEvent.PlayerName)
+            )
+                .ToInt32() == 16
+            && Marshal.OffsetOf<NativeContainerTransactionEvent>(
+                nameof(NativeContainerTransactionEvent.X)
+            )
+                .ToInt32() == 64
+            && Marshal.OffsetOf<NativeContainerTransactionEvent>(
+                nameof(NativeContainerTransactionEvent.HasBlock)
+            )
+                .ToInt32() == 76
+            && Marshal.OffsetOf<NativeContainerTransactionEvent>(
+                nameof(NativeContainerTransactionEvent.ContainerId)
+            )
+                .ToInt32() == 80
+            && Marshal.OffsetOf<NativeContainerTransactionEvent>(
+                nameof(NativeContainerTransactionEvent.ChangeCount)
+            )
+                .ToInt32() == 88
+            && Marshal.OffsetOf<NativeContainerTransactionEvent>(
+                nameof(NativeContainerTransactionEvent.Cancel)
+            )
+                .ToInt32() == 92
+            && Marshal.OffsetOf<NativeContainerTransactionEvent>(
+                nameof(NativeContainerTransactionEvent.Changes)
+            )
+                .ToInt32() == 96
+            && Marshal.OffsetOf<NativeContainerChange>(nameof(NativeContainerChange.Slot))
+                .ToInt32() == 0
+            && Marshal.OffsetOf<NativeContainerChange>(nameof(NativeContainerChange.WriteAmount))
+                .ToInt32() == 20
+            && Marshal.OffsetOf<NativeContainerChange>(nameof(NativeContainerChange.ItemType))
+                .ToInt32() == 32
+            && Marshal.OffsetOf<NativeContainerChange>(nameof(NativeContainerChange.Lore))
+                .ToInt32() == 64
+    );
+
+    var txnNameBytes = System.Text.Encoding.UTF8.GetBytes("Alex");
+    var txnXuidBytes = System.Text.Encoding.UTF8.GetBytes("12345");
+    var txnWorldBytes = System.Text.Encoding.UTF8.GetBytes("Overworld");
+    var txnItemBytes = System.Text.Encoding.UTF8.GetBytes("minecraft:stone");
+    var txnDisplayBytes = System.Text.Encoding.UTF8.GetBytes("Smoke Gem");
+    var txnLoreBytes = System.Text.Encoding.UTF8.GetBytes("[\"Line one\"]");
+    unsafe
+    {
+        fixed (byte* namePointer = txnNameBytes)
+        fixed (byte* xuidPointer = txnXuidBytes)
+        fixed (byte* worldPointer = txnWorldBytes)
+        fixed (byte* itemPointer = txnItemBytes)
+        fixed (byte* displayPointer = txnDisplayBytes)
+        fixed (byte* lorePointer = txnLoreBytes)
+        {
+            var nativeChanges = new NativeContainerChange[1];
+            nativeChanges[0] = new NativeContainerChange
+            {
+                Slot = 5,
+                PlayerSlot = 21,
+                Amount = 3,
+                Action = 0,
+                ItemData = 9,
+                WriteAmount = 3,
+                ItemType = new NativeContainerStringView
+                {
+                    Data = (nint)itemPointer,
+                    Size = (nuint)txnItemBytes.Length,
+                },
+                DisplayName = new NativeContainerStringView
+                {
+                    Data = (nint)displayPointer,
+                    Size = (nuint)txnDisplayBytes.Length,
+                },
+                Lore = new NativeContainerStringView
+                {
+                    Data = (nint)lorePointer,
+                    Size = (nuint)txnLoreBytes.Length,
+                },
+            };
+            fixed (NativeContainerChange* changesPointer = nativeChanges)
+            {
+                var nativeTxn = new NativeContainerTransactionEvent
+                {
+                    Size = (uint)Marshal.SizeOf<NativeContainerTransactionEvent>(),
+                    Version = 4,
+                    Player = 0x7000,
+                    PlayerName = new NativeContainerStringView
+                    {
+                        Data = (nint)namePointer,
+                        Size = (nuint)txnNameBytes.Length,
+                    },
+                    PlayerXuid = new NativeContainerStringView
+                    {
+                        Data = (nint)xuidPointer,
+                        Size = (nuint)txnXuidBytes.Length,
+                    },
+                    World = new NativeContainerStringView
+                    {
+                        Data = (nint)worldPointer,
+                        Size = (nuint)txnWorldBytes.Length,
+                    },
+                    X = 1,
+                    Y = 64,
+                    Z = 2,
+                    HasBlock = 1,
+                    ContainerId = 6,
+                    ContainerType = 0,
+                    ChangeCount = 1,
+                    Changes = (nint)changesPointer,
+                };
+                var decodedTxn = EndstoneContainerBridge.DecodeTransaction(nativeTxn);
+                Check(
+                    "the Endstone container transaction v4 record decodes its header and changes",
+                    decodedTxn.Player == 0x7000
+                        && decodedTxn.PlayerName == "Alex"
+                        && decodedTxn.PlayerXuid == "12345"
+                        && decodedTxn.World == "Overworld"
+                        && decodedTxn is
+                        {
+                            X: 1,
+                            Y: 64,
+                            Z: 2,
+                            ContainerId: 6,
+                            ContainerType: 0,
+                        }
+                        && decodedTxn.HasBlock
+                        && decodedTxn.Changes.Count == 1
+                        && decodedTxn.Changes[0] is
+                        {
+                            ItemType: "minecraft:stone",
+                            Amount: 3,
+                            Action: 0,
+                            Slot: 5,
+                            PlayerSlot: 21,
+                            WriteAmount: 3,
+                        }
+                        && decodedTxn.Changes[0].Meta is { Data: 9, DisplayName: "Smoke Gem" }
+                        && decodedTxn.Changes[0].Meta.Lore is ["Line one"]
+                );
+                decodedTxn.Cancel = true;
+                decodedTxn.Changes[0].WriteAmount = 7;
+                var txnPointer = stackalloc NativeContainerTransactionEvent[1];
+                txnPointer[0] = nativeTxn;
+                EndstoneContainerBridge.WriteTransactionDecision(txnPointer, decodedTxn);
+                Check(
+                    "a container transaction decision writes cancel and write amounts back",
+                    txnPointer[0].Cancel == 1
+                        && nativeChanges[0].WriteAmount == 7
+                        && nativeChanges[0].Amount == 3
+                );
+            }
+        }
+    }
+
     var containerBus = new FakeEventBus();
     var containerBridge = new FakeEndstoneContainerBridge();
     var containerLogs = new List<string>();
@@ -4696,6 +4964,134 @@ Check(
             && containerLogs.Any(line => line.Contains("unknown action 7", StringComparison.Ordinal))
     );
 
+    var initialAmounts = new List<int>();
+    var changingSub = containerBus.Subscribe<ContainerTransactionChangingEvent>(evt =>
+    {
+        initialAmounts.Add(evt.Changes[0].Amount);
+        evt.Changes[0].Amount = 5;
+    });
+    var changingRecord = new EndstoneContainerTransactionRecord
+    {
+        PlayerName = "Alex",
+        PlayerXuid = "12345",
+        World = "Overworld",
+        ContainerId = 6,
+        ContainerType = 0,
+        X = 1,
+        Y = 64,
+        Z = 2,
+        HasBlock = true,
+        Changes =
+        [
+            new EndstoneContainerChangeRecord
+            {
+                ItemType = "minecraft:stone",
+                Amount = 3,
+                Action = 0,
+                Slot = 5,
+                PlayerSlot = 21,
+                Meta = itemMeta,
+                WriteAmount = 3,
+            },
+        ],
+    };
+    containerBridge.EmitTransaction(changingRecord);
+    var changingEvent = containerBus.Published.OfType<ContainerTransactionChangingEvent>().Last();
+    Check(
+        "an Endstone container transaction publishes a changing event before execution",
+        initialAmounts is [3]
+            && changingEvent.Player.Name == "Alex"
+            && changingEvent.Player.Xuid == "12345"
+            && changingEvent.World == "Overworld"
+            && changingEvent is { X: 1, Y: 64, Z: 2, ContainerType: "minecraft:chest" }
+            && changingEvent.Changes.Count == 1
+            && changingEvent.Changes[0] is
+            {
+                ItemType: "minecraft:stone",
+                Action: ContainerTransactionAction.Added,
+                Slot: 5,
+                PlayerSlot: 21,
+            }
+            && ReferenceEquals(changingEvent.Changes[0].Meta, itemMeta)
+    );
+    Check(
+        "a changing handler writes its amount back to the shim record",
+        !changingRecord.Cancel
+            && changingEvent.Changes[0].Amount == 5
+            && changingRecord.Changes[0].Amount == 3
+            && changingRecord.Changes[0].WriteAmount == 5
+    );
+    changingSub.Dispose();
+
+    var cancellingSub = containerBus.Subscribe<ContainerTransactionChangingEvent>(
+        evt => evt.Cancel()
+    );
+    var cancelledRecord = new EndstoneContainerTransactionRecord
+    {
+        PlayerName = "Alex",
+        PlayerXuid = "12345",
+        World = "Overworld",
+        X = 1,
+        Y = 64,
+        Z = 2,
+        HasBlock = true,
+        Changes =
+        [
+            new EndstoneContainerChangeRecord
+            {
+                ItemType = "minecraft:stone",
+                Amount = 3,
+                Action = 0,
+                Slot = 5,
+                WriteAmount = 3,
+            },
+        ],
+    };
+    containerBridge.EmitTransaction(cancelledRecord);
+    var cancelledEvent = containerBus.Published.OfType<ContainerTransactionChangingEvent>().Last();
+    Check(
+        "a cancelled Endstone container transaction writes its cancel decision back",
+        cancelledRecord.Cancel && cancelledEvent.IsCancelled
+    );
+    cancellingSub.Dispose();
+
+    var mixedRecord = new EndstoneContainerTransactionRecord
+    {
+        PlayerName = "Alex",
+        PlayerXuid = "12345",
+        World = "Overworld",
+        Changes =
+        [
+            new EndstoneContainerChangeRecord
+            {
+                ItemType = "minecraft:stone",
+                Amount = 1,
+                Action = 9,
+                Slot = 0,
+                WriteAmount = 1,
+            },
+            new EndstoneContainerChangeRecord
+            {
+                ItemType = "minecraft:dirt",
+                Amount = 2,
+                Action = 1,
+                Slot = 1,
+                WriteAmount = 2,
+            },
+        ],
+    };
+    containerBridge.EmitTransaction(mixedRecord);
+    var mixedEvent = containerBus.Published.OfType<ContainerTransactionChangingEvent>().Last();
+    Check(
+        "an unknown pre-execution action is skipped and logged",
+        mixedEvent.Changes.Count == 1
+            && mixedEvent.Changes[0].ItemType == "minecraft:dirt"
+            && mixedRecord.Changes[1].WriteAmount == 2
+            && containerLogs.Any(line =>
+                line.Contains("change with unknown action 9", StringComparison.Ordinal)
+            )
+    );
+    containerCount = containerBus.Published.Count;
     containerService.Stop();
     Check("the Endstone container service detaches once", containerBridge.DetachCount == 1);
     containerBridge.Emit(
@@ -5946,12 +6342,18 @@ sealed class FakeEndstoneContainerBridge : IEndstoneContainerBridge
 
     public Action<EndstoneContainerRecord>? Sink { get; private set; }
 
-    public int Attach(Action<EndstoneContainerRecord> sink)
+    public Action<EndstoneContainerTransactionRecord>? ChangingSink { get; private set; }
+
+    public int Attach(
+        Action<EndstoneContainerRecord> sink,
+        Action<EndstoneContainerTransactionRecord>? changing = null
+    )
     {
         AttachCount++;
         if (AttachResult == 0)
         {
             Sink = sink;
+            ChangingSink = changing;
         }
 
         return AttachResult;
@@ -5961,11 +6363,15 @@ sealed class FakeEndstoneContainerBridge : IEndstoneContainerBridge
     {
         DetachCount++;
         Sink = null;
+        ChangingSink = null;
     }
 
     public string? LastError() => LastErrorText;
 
     public void Emit(EndstoneContainerRecord record) => Sink?.Invoke(record);
+
+    public void EmitTransaction(EndstoneContainerTransactionRecord record) =>
+        ChangingSink?.Invoke(record);
 }
 
 sealed class FakeEndstoneInventoryBridge : IEndstoneInventoryBridge
