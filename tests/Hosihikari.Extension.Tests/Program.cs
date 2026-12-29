@@ -5154,6 +5154,579 @@ Check(
     );
 }
 
+// Bedrock container transactions: native layout, decoding, decision write-back and publication.
+{
+    Check(
+        "the Bedrock container record is 160 bytes",
+        Marshal.SizeOf<NativeBedrockContainerEvent>() == 160
+    );
+    Check(
+        "the Bedrock container fields keep their offsets",
+        Marshal.OffsetOf<NativeBedrockContainerEvent>(nameof(NativeBedrockContainerEvent.Player)).ToInt32() == 8
+            && Marshal.OffsetOf<NativeBedrockContainerEvent>(nameof(NativeBedrockContainerEvent.ContainerId)).ToInt32() == 80
+            && Marshal.OffsetOf<NativeBedrockContainerEvent>(nameof(NativeBedrockContainerEvent.Slot)).ToInt32() == 112
+            && Marshal.OffsetOf<NativeBedrockContainerEvent>(nameof(NativeBedrockContainerEvent.PlayerSlot)).ToInt32() == 116
+            && Marshal.OffsetOf<NativeBedrockContainerEvent>(nameof(NativeBedrockContainerEvent.ItemData)).ToInt32() == 120
+            && Marshal.OffsetOf<NativeBedrockContainerEvent>(nameof(NativeBedrockContainerEvent.DisplayName)).ToInt32() == 128
+            && Marshal.OffsetOf<NativeBedrockContainerEvent>(nameof(NativeBedrockContainerEvent.Lore)).ToInt32() == 144
+    );
+    Check(
+        "the Bedrock container change is 80 bytes",
+        Marshal.SizeOf<NativeBedrockContainerChange>() == 80
+            && Marshal.OffsetOf<NativeBedrockContainerChange>(nameof(NativeBedrockContainerChange.Slot)).ToInt32() == 0
+            && Marshal.OffsetOf<NativeBedrockContainerChange>(nameof(NativeBedrockContainerChange.PlayerSlot)).ToInt32() == 4
+            && Marshal.OffsetOf<NativeBedrockContainerChange>(nameof(NativeBedrockContainerChange.Amount)).ToInt32() == 8
+            && Marshal.OffsetOf<NativeBedrockContainerChange>(nameof(NativeBedrockContainerChange.Action)).ToInt32() == 12
+            && Marshal.OffsetOf<NativeBedrockContainerChange>(nameof(NativeBedrockContainerChange.ItemData)).ToInt32() == 16
+            && Marshal.OffsetOf<NativeBedrockContainerChange>(nameof(NativeBedrockContainerChange.WriteAmount)).ToInt32() == 20
+            && Marshal.OffsetOf<NativeBedrockContainerChange>(nameof(NativeBedrockContainerChange.ItemType)).ToInt32() == 32
+            && Marshal.OffsetOf<NativeBedrockContainerChange>(nameof(NativeBedrockContainerChange.DisplayName)).ToInt32() == 48
+            && Marshal.OffsetOf<NativeBedrockContainerChange>(nameof(NativeBedrockContainerChange.Lore)).ToInt32() == 64
+    );
+    Check(
+        "the Bedrock container transaction record is 104 bytes",
+        Marshal.SizeOf<NativeBedrockContainerTransactionEvent>() == 104
+            && Marshal.OffsetOf<NativeBedrockContainerTransactionEvent>(nameof(NativeBedrockContainerTransactionEvent.Version)).ToInt32() == 4
+            && Marshal.OffsetOf<NativeBedrockContainerTransactionEvent>(nameof(NativeBedrockContainerTransactionEvent.Player)).ToInt32() == 8
+            && Marshal.OffsetOf<NativeBedrockContainerTransactionEvent>(nameof(NativeBedrockContainerTransactionEvent.PlayerName)).ToInt32() == 16
+            && Marshal.OffsetOf<NativeBedrockContainerTransactionEvent>(nameof(NativeBedrockContainerTransactionEvent.World)).ToInt32() == 48
+            && Marshal.OffsetOf<NativeBedrockContainerTransactionEvent>(nameof(NativeBedrockContainerTransactionEvent.X)).ToInt32() == 64
+            && Marshal.OffsetOf<NativeBedrockContainerTransactionEvent>(nameof(NativeBedrockContainerTransactionEvent.ContainerId)).ToInt32() == 80
+            && Marshal.OffsetOf<NativeBedrockContainerTransactionEvent>(nameof(NativeBedrockContainerTransactionEvent.ContainerType)).ToInt32() == 84
+            && Marshal.OffsetOf<NativeBedrockContainerTransactionEvent>(nameof(NativeBedrockContainerTransactionEvent.ChangeCount)).ToInt32() == 88
+            && Marshal.OffsetOf<NativeBedrockContainerTransactionEvent>(nameof(NativeBedrockContainerTransactionEvent.Cancel)).ToInt32() == 92
+            && Marshal.OffsetOf<NativeBedrockContainerTransactionEvent>(nameof(NativeBedrockContainerTransactionEvent.Changes)).ToInt32() == 96
+    );
+
+    var bedrockContainerName = System.Text.Encoding.UTF8.GetBytes("Alex");
+    var bedrockContainerXuid = System.Text.Encoding.UTF8.GetBytes("12345");
+    var bedrockContainerWorld = System.Text.Encoding.UTF8.GetBytes("Overworld");
+    var bedrockContainerItem = System.Text.Encoding.UTF8.GetBytes("minecraft:stone");
+    var bedrockContainerDisplay = System.Text.Encoding.UTF8.GetBytes("Smoke Gem");
+    var bedrockContainerLore = System.Text.Encoding.UTF8.GetBytes("[\"Line one\"]");
+    unsafe
+    {
+        fixed (byte* namePointer = bedrockContainerName)
+        fixed (byte* xuidPointer = bedrockContainerXuid)
+        fixed (byte* worldPointer = bedrockContainerWorld)
+        fixed (byte* itemPointer = bedrockContainerItem)
+        fixed (byte* displayPointer = bedrockContainerDisplay)
+        fixed (byte* lorePointer = bedrockContainerLore)
+        {
+            var nativeV3 = new NativeBedrockContainerEvent
+            {
+                Size = (uint)sizeof(NativeBedrockContainerEvent),
+                Version = 3,
+                Player = 0x7000,
+                PlayerName = new NativeBedrockContainerStringView
+                {
+                    Data = (nint)namePointer,
+                    Size = (nuint)bedrockContainerName.Length,
+                },
+                PlayerXuid = new NativeBedrockContainerStringView
+                {
+                    Data = (nint)xuidPointer,
+                    Size = (nuint)bedrockContainerXuid.Length,
+                },
+                World = new NativeBedrockContainerStringView
+                {
+                    Data = (nint)worldPointer,
+                    Size = (nuint)bedrockContainerWorld.Length,
+                },
+                ItemType = new NativeBedrockContainerStringView
+                {
+                    Data = (nint)itemPointer,
+                    Size = (nuint)bedrockContainerItem.Length,
+                },
+                ContainerId = 6,
+                ContainerType = 8,
+                X = 1,
+                Y = 64,
+                Z = 2,
+                HasBlock = 1,
+                Amount = 3,
+                Action = 0,
+                Slot = 4,
+                PlayerSlot = 21,
+                ItemData = 9,
+                DisplayName = new NativeBedrockContainerStringView
+                {
+                    Data = (nint)displayPointer,
+                    Size = (nuint)bedrockContainerDisplay.Length,
+                },
+                Lore = new NativeBedrockContainerStringView
+                {
+                    Data = (nint)lorePointer,
+                    Size = (nuint)bedrockContainerLore.Length,
+                },
+            };
+            var decodedV3 = BedrockContainerBridge.Decode(nativeV3);
+            Check(
+                "the Bedrock container v3 record decodes its fields and meta",
+                decodedV3.Player == 0x7000
+                    && decodedV3.PlayerName == "Alex"
+                    && decodedV3.PlayerXuid == "12345"
+                    && decodedV3.World == "Overworld"
+                    && decodedV3.ItemType == "minecraft:stone"
+                    && decodedV3 is
+                    {
+                        ContainerId: 6,
+                        ContainerType: 8,
+                        X: 1,
+                        Y: 64,
+                        Z: 2,
+                        Amount: 3,
+                        Action: 0,
+                        Slot: 4,
+                        PlayerSlot: 21,
+                    }
+                    && decodedV3.HasBlock
+                    && decodedV3.Meta is { Data: 9, DisplayName: "Smoke Gem" }
+                    && decodedV3.Meta.Lore is ["Line one"]
+            );
+
+            var nativeChange = new NativeBedrockContainerChange
+            {
+                Slot = 5,
+                PlayerSlot = 21,
+                Amount = 3,
+                Action = 0,
+                ItemData = 9,
+                WriteAmount = 3,
+                ItemType = new NativeBedrockContainerStringView
+                {
+                    Data = (nint)itemPointer,
+                    Size = (nuint)bedrockContainerItem.Length,
+                },
+                DisplayName = new NativeBedrockContainerStringView
+                {
+                    Data = (nint)displayPointer,
+                    Size = (nuint)bedrockContainerDisplay.Length,
+                },
+                Lore = new NativeBedrockContainerStringView
+                {
+                    Data = (nint)lorePointer,
+                    Size = (nuint)bedrockContainerLore.Length,
+                },
+            };
+            var nativeChanges = new[] { nativeChange };
+            fixed (NativeBedrockContainerChange* changesPointer = nativeChanges)
+            {
+                var nativeTxn = new NativeBedrockContainerTransactionEvent
+                {
+                    Size = (uint)sizeof(NativeBedrockContainerTransactionEvent),
+                    Version = 4,
+                    Player = 0x7000,
+                    PlayerName = new NativeBedrockContainerStringView
+                    {
+                        Data = (nint)namePointer,
+                        Size = (nuint)bedrockContainerName.Length,
+                    },
+                    PlayerXuid = new NativeBedrockContainerStringView
+                    {
+                        Data = (nint)xuidPointer,
+                        Size = (nuint)bedrockContainerXuid.Length,
+                    },
+                    World = new NativeBedrockContainerStringView
+                    {
+                        Data = (nint)worldPointer,
+                        Size = (nuint)bedrockContainerWorld.Length,
+                    },
+                    X = 1,
+                    Y = 64,
+                    Z = 2,
+                    HasBlock = 1,
+                    ContainerId = 6,
+                    ContainerType = 0,
+                    ChangeCount = 1,
+                    Changes = (nint)changesPointer,
+                };
+                var decodedTxn = BedrockContainerBridge.DecodeTransaction(nativeTxn);
+                Check(
+                    "the Bedrock container transaction v4 record decodes its header and changes",
+                    decodedTxn.Player == 0x7000
+                        && decodedTxn.PlayerName == "Alex"
+                        && decodedTxn.PlayerXuid == "12345"
+                        && decodedTxn.World == "Overworld"
+                        && decodedTxn is
+                        {
+                            X: 1,
+                            Y: 64,
+                            Z: 2,
+                            ContainerId: 6,
+                            ContainerType: 0,
+                        }
+                        && decodedTxn.HasBlock
+                        && decodedTxn.Changes.Count == 1
+                        && decodedTxn.Changes[0] is
+                        {
+                            ItemType: "minecraft:stone",
+                            Amount: 3,
+                            Action: 0,
+                            Slot: 5,
+                            PlayerSlot: 21,
+                            WriteAmount: 3,
+                        }
+                        && decodedTxn.Changes[0].Meta is { Data: 9, DisplayName: "Smoke Gem" }
+                        && decodedTxn.Changes[0].Meta.Lore is ["Line one"]
+                );
+                decodedTxn.Cancel = true;
+                decodedTxn.Changes[0].WriteAmount = 7;
+                var txnPointer = stackalloc NativeBedrockContainerTransactionEvent[1];
+                txnPointer[0] = nativeTxn;
+                BedrockContainerBridge.WriteTransactionDecision(txnPointer, decodedTxn);
+                Check(
+                    "a Bedrock container transaction decision writes cancel and write amounts back",
+                    txnPointer[0].Cancel == 1
+                        && nativeChanges[0].WriteAmount == 7
+                        && nativeChanges[0].Amount == 3
+                );
+            }
+        }
+    }
+
+    var bedrockContainerBus = new FakeEventBus();
+    var bedrockContainerBridge = new FakeBedrockContainerBridge();
+    var bedrockContainerLogs = new List<string>();
+    var bedrockLookup = (Player: (nint)0, X: 0, Y: 0, Z: 0);
+    var bedrockLookupCalls = 0;
+    var bedrockContainerService = new BedrockContainerService(
+        bedrockContainerBridge,
+        bedrockContainerBus,
+        (player, x, y, z) =>
+        {
+            bedrockLookupCalls++;
+            bedrockLookup = (player, x, y, z);
+            return "minecraft:chest";
+        },
+        bedrockContainerLogs.Add
+    );
+    bedrockContainerService.Start();
+    Check(
+        "the Bedrock container service attaches its bridge",
+        bedrockContainerBridge.AttachCount == 1
+    );
+    bedrockContainerBridge.Emit(
+        new BedrockContainerRecord
+        {
+            Player = 0x7000,
+            PlayerName = "Alex",
+            PlayerXuid = "12345",
+            World = "Overworld",
+            ItemType = "minecraft:stone",
+            ContainerId = 6,
+            ContainerType = 0,
+            X = 1,
+            Y = 64,
+            Z = 2,
+            HasBlock = true,
+            Amount = 3,
+            Action = 0,
+            Slot = 5,
+            PlayerSlot = 21,
+            Meta = new ItemMetaSnapshot(9, "Smoke Gem", ["Line one"]),
+        }
+    );
+    var bedrockContainerAdded = bedrockContainerBus.Published.OfType<ContainerTransactionEvent>().Last();
+    Check(
+        "a Bedrock container add publishes the contract",
+        bedrockContainerAdded.Player.Name == "Alex"
+            && bedrockContainerAdded.Player.Xuid == "12345"
+            && bedrockContainerAdded.World == "Overworld"
+            && bedrockContainerAdded is
+            {
+                X: 1,
+                Y: 64,
+                Z: 2,
+                ItemType: "minecraft:stone",
+                Amount: 3,
+                ContainerType: "minecraft:chest",
+                Slot: 5,
+                PlayerSlot: 21,
+            }
+            && bedrockContainerAdded.Action == ContainerTransactionAction.Added
+            && bedrockContainerAdded.Meta is { Data: 9, DisplayName: "Smoke Gem" }
+            && bedrockContainerAdded.Meta.Lore is ["Line one"]
+            && bedrockLookup == (0x7000, 1, 64, 2)
+    );
+
+    var bedrockRecord = new BedrockContainerTransactionRecord
+    {
+        Player = 0x7000,
+        PlayerName = "Alex",
+        PlayerXuid = "12345",
+        World = "Overworld",
+        X = 1,
+        Y = 64,
+        Z = 2,
+        HasBlock = true,
+        ContainerId = 6,
+        ContainerType = 0,
+        Changes =
+        [
+            new BedrockContainerChangeRecord
+            {
+                Slot = 5,
+                PlayerSlot = 21,
+                ItemType = "minecraft:golden_apple",
+                Amount = 3,
+                Action = 0,
+                Meta = new ItemMetaSnapshot(9, "Smoke Gem", ["Line one"]),
+                WriteAmount = 3,
+            },
+            new BedrockContainerChangeRecord
+            {
+                Slot = 6,
+                PlayerSlot = 22,
+                ItemType = "minecraft:diamond",
+                Amount = 4,
+                Action = 1,
+                WriteAmount = 4,
+            },
+        ],
+    };
+    ContainerTransactionChangingEvent? bedrockChangingEvent = null;
+    using (
+        bedrockContainerBus.Subscribe<ContainerTransactionChangingEvent>(contract =>
+        {
+            bedrockChangingEvent = contract;
+            contract.Changes[0].Amount = 2;
+        })
+    )
+    {
+        bedrockContainerBridge.EmitTransaction(bedrockRecord);
+    }
+
+    Check(
+        "a Bedrock changing event carries ordered changes and writes the amount back",
+        bedrockChangingEvent is not null
+            && bedrockChangingEvent.Player.Name == "Alex"
+            && bedrockChangingEvent is
+            {
+                World: "Overworld",
+                X: 1,
+                Y: 64,
+                Z: 2,
+                ContainerType: "minecraft:chest",
+            }
+            && bedrockChangingEvent.Changes.Count == 2
+            && bedrockChangingEvent.Changes[0] is
+            {
+                ItemType: "minecraft:golden_apple",
+                Amount: 2,
+                Action: ContainerTransactionAction.Added,
+                Slot: 5,
+                PlayerSlot: 21,
+            }
+            && bedrockChangingEvent.Changes[1] is
+            {
+                ItemType: "minecraft:diamond",
+                Amount: 4,
+                Action: ContainerTransactionAction.Removed,
+                Slot: 6,
+                PlayerSlot: 22,
+            }
+            && bedrockChangingEvent.Changes[0].Meta is { Data: 9, DisplayName: "Smoke Gem" }
+            && !bedrockRecord.Cancel
+            && bedrockRecord.Changes[0].WriteAmount == 2
+            && bedrockRecord.Changes[1].WriteAmount == 4
+    );
+
+    var cancelledBedrockRecord = new BedrockContainerTransactionRecord
+    {
+        Player = 0x7000,
+        PlayerName = "Alex",
+        PlayerXuid = "12345",
+        World = "Overworld",
+        HasBlock = true,
+        Changes =
+        [
+            new BedrockContainerChangeRecord
+            {
+                Slot = 5,
+                PlayerSlot = 21,
+                ItemType = "minecraft:golden_apple",
+                Amount = 3,
+                Action = 0,
+                WriteAmount = 3,
+            },
+        ],
+    };
+    using (
+        bedrockContainerBus.Subscribe<ContainerTransactionChangingEvent>(contract => contract.Cancel())
+    )
+    {
+        bedrockContainerBridge.EmitTransaction(cancelledBedrockRecord);
+    }
+
+    Check("a cancelled Bedrock transaction writes cancel back", cancelledBedrockRecord.Cancel);
+
+    var mixedBedrockRecord = new BedrockContainerTransactionRecord
+    {
+        Player = 0x7000,
+        PlayerName = "Alex",
+        PlayerXuid = "12345",
+        World = "Overworld",
+        Changes =
+        [
+            new BedrockContainerChangeRecord
+            {
+                Slot = 1,
+                PlayerSlot = 20,
+                ItemType = "minecraft:dirt",
+                Amount = 2,
+                Action = 1,
+                WriteAmount = 2,
+            },
+            new BedrockContainerChangeRecord
+            {
+                Slot = 2,
+                PlayerSlot = 21,
+                ItemType = "minecraft:dirt",
+                Amount = 2,
+                Action = 9,
+                WriteAmount = 2,
+            },
+        ],
+    };
+    bedrockContainerBridge.EmitTransaction(mixedBedrockRecord);
+    var mixedBedrockEvent = bedrockContainerBus.Published.OfType<ContainerTransactionChangingEvent>().Last();
+    Check(
+        "an unknown Bedrock pre-execution action is skipped and logged",
+        mixedBedrockEvent.Changes.Count == 1
+            && mixedBedrockEvent.Changes[0].ItemType == "minecraft:dirt"
+            && mixedBedrockRecord.Changes[1].WriteAmount == 2
+            && bedrockContainerLogs.Any(line =>
+                line.Contains("change with unknown action 9", StringComparison.Ordinal)
+            )
+    );
+
+    var removedBedrockRecord = new BedrockContainerRecord
+    {
+        PlayerName = "Bob",
+        PlayerXuid = "",
+        World = "Nether",
+        ItemType = "minecraft:quartz",
+        X = 99,
+        Y = 88,
+        Z = 77,
+        HasBlock = false,
+        Amount = 2,
+        Action = 1,
+        Slot = 3,
+    };
+    bedrockLookupCalls = 0;
+    bedrockContainerBridge.Emit(removedBedrockRecord);
+    var removedBedrockEvent = bedrockContainerBus.Published.OfType<ContainerTransactionEvent>().Last();
+    Check(
+        "a Bedrock container without a block normalizes its coordinates and type",
+        removedBedrockEvent is
+        {
+            World: "Nether",
+            X: 0,
+            Y: 0,
+            Z: 0,
+            ContainerType: "",
+            ItemType: "minecraft:quartz",
+            Amount: 2,
+            Action: ContainerTransactionAction.Removed,
+        }
+        && removedBedrockEvent.Player.Name == "Bob"
+        && bedrockLookupCalls == 0
+    );
+
+    var throwingBedrockBridge = new FakeBedrockContainerBridge();
+    var throwingBedrockBus = new FakeEventBus();
+    var throwingBedrockService = new BedrockContainerService(
+        throwingBedrockBridge,
+        throwingBedrockBus,
+        (_, _, _, _) => throw new InvalidOperationException("lookup"),
+        _ => { }
+    );
+    throwingBedrockService.Start();
+    throwingBedrockBridge.Emit(
+        new BedrockContainerRecord
+        {
+            PlayerName = "Alex",
+            World = "Overworld",
+            ItemType = "minecraft:stone",
+            X = 1,
+            Y = 2,
+            Z = 3,
+            HasBlock = true,
+            Amount = 1,
+            Action = 0,
+        }
+    );
+    var throwingBedrockEvent = throwingBedrockBus.Published.OfType<ContainerTransactionEvent>().Last();
+    Check(
+        "a throwing Bedrock container type lookup still publishes an empty type",
+        throwingBedrockEvent is { ContainerType: "", X: 1, Y: 2, Z: 3 }
+    );
+    throwingBedrockService.Stop();
+
+    var throwingChangingBridge = new FakeBedrockContainerBridge();
+    var throwingChangingBus = new FakeEventBus();
+    var throwingChangingService = new BedrockContainerService(
+        throwingChangingBridge,
+        throwingChangingBus,
+        (_, _, _, _) => "minecraft:chest",
+        _ => { }
+    );
+    throwingChangingService.Start();
+    using (
+        throwingChangingBus.Subscribe<ContainerTransactionChangingEvent>(_ =>
+            throw new InvalidOperationException("boom")
+        )
+    )
+    {
+        var throwingChangingRecord = new BedrockContainerTransactionRecord
+        {
+            PlayerName = "Alex",
+            World = "Overworld",
+            HasBlock = true,
+            Changes =
+            [
+                new BedrockContainerChangeRecord
+                {
+                    Slot = 1,
+                    PlayerSlot = 2,
+                    ItemType = "minecraft:stone",
+                    Amount = 2,
+                    Action = 0,
+                    WriteAmount = 3,
+                },
+            ],
+        };
+        throwingChangingBridge.EmitTransaction(throwingChangingRecord);
+        Check(
+            "a throwing Bedrock changing handler restores the default decision",
+            !throwingChangingRecord.Cancel
+                && throwingChangingRecord.Changes[0].WriteAmount == 2
+        );
+    }
+
+    throwingChangingService.Stop();
+    var bedrockContainerCount = bedrockContainerBus.Published.Count;
+    bedrockContainerService.Stop();
+    Check(
+        "the Bedrock container service detaches once",
+        bedrockContainerBridge.DetachCount == 1
+    );
+    bedrockContainerBridge.Emit(
+        new BedrockContainerRecord { Amount = 1, Action = 0 }
+    );
+    Check(
+        "a stopped Bedrock container service publishes nothing",
+        bedrockContainerBus.Published.Count == bedrockContainerCount
+    );
+    bedrockContainerService.Stop();
+    Check(
+        "the Bedrock container stop is idempotent",
+        bedrockContainerBridge.DetachCount == 1
+    );
+}
+
 // Endstone entity containers: item-frame and actor-equipment snapshots, diffing and publication.
 {
     var decodedStone = EndstoneEntityContainerBridge.Decode(
@@ -6328,6 +6901,50 @@ sealed class FakeEndstoneHookBridge : IEndstoneHookBridge
     public string? LastError() => LastErrorText;
 
     public nint ModuleBase() => 0x5000;
+}
+
+sealed class FakeBedrockContainerBridge : IBedrockContainerBridge
+{
+    public int AttachResult { get; init; }
+
+    public string? LastErrorText { get; init; }
+
+    public int AttachCount { get; private set; }
+
+    public int DetachCount { get; private set; }
+
+    public Action<BedrockContainerRecord>? Sink { get; private set; }
+
+    public Action<BedrockContainerTransactionRecord>? ChangingSink { get; private set; }
+
+    public int Attach(
+        Action<BedrockContainerRecord> sink,
+        Action<BedrockContainerTransactionRecord>? changing = null
+    )
+    {
+        AttachCount++;
+        if (AttachResult == 0)
+        {
+            Sink = sink;
+            ChangingSink = changing;
+        }
+
+        return AttachResult;
+    }
+
+    public void Detach()
+    {
+        DetachCount++;
+        Sink = null;
+        ChangingSink = null;
+    }
+
+    public string? LastError() => LastErrorText;
+
+    public void Emit(BedrockContainerRecord record) => Sink?.Invoke(record);
+
+    public void EmitTransaction(BedrockContainerTransactionRecord record) =>
+        ChangingSink?.Invoke(record);
 }
 
 sealed class FakeEndstoneContainerBridge : IEndstoneContainerBridge

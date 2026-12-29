@@ -7,7 +7,8 @@ namespace Hosihikari.Extension.Event;
 /// slot when the carrier could pair one, and <c>-1</c> otherwise. A handler may replace
 /// <see cref="Amount"/> to request that the carrier move a different quantity before executing the
 /// transaction; the carrier applies the replacement when it can rewrite the paired transaction
-/// actions consistently and leaves the original quantity otherwise. This release supports quantity
+/// actions consistently and leaves the original quantity otherwise. Endstone and the self-hosted
+/// Bedrock carrier publish this record; LeviLamina does not yet. This release supports quantity
 /// writeback only: <see cref="ItemType"/> and <see cref="Meta"/> stay read-only.
 /// </remarks>
 public sealed class ContainerTransactionChange
