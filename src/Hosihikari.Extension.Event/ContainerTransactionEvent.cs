@@ -11,7 +11,8 @@ namespace Hosihikari.Extension.Event;
 /// transaction publishes no event from this class. Player-inventory rearrangements, item drops
 /// and pickups, and crafting are not container transactions; player-inventory slot changes
 /// publish <see cref="InventoryClickEvent"/> instead. This event is a read-only observation: it
-/// cannot cancel the transfer. <see cref="ContainerType"/> is the container block's identifier
+/// cannot cancel the transfer. It is published on Endstone and the self-hosted Bedrock carrier;
+/// LeviLamina does not publish it yet. <see cref="ContainerType"/> is the container block's identifier
 /// when the carrier can resolve it, and empty otherwise. <see cref="Slot"/> is the carrier's
 /// container-side slot index when available, and <see cref="PlayerSlot"/> the paired
 /// player-inventory slot when the carrier can pair one; both default to <c>-1</c>. Entity-owned

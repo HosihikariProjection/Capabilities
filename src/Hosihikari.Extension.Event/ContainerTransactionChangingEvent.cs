@@ -9,8 +9,9 @@ namespace Hosihikari.Extension.Event;
 /// transaction, including all of its changes; the successful <see cref="ContainerTransactionEvent"/>
 /// events are then not published. A handler can also replace
 /// <see cref="ContainerTransactionChange.Amount"/> on individual changes to request a different
-/// quantity before execution. The event is published for block containers on Endstone only in this
-/// release; entity-owned containers and other carriers do not publish it yet.
+/// quantity before execution. The event is published for block containers on Endstone and the
+/// self-hosted Bedrock carrier in this release; entity-owned containers and LeviLamina do not
+/// publish it yet.
 /// </remarks>
 public sealed class ContainerTransactionChangingEvent : CancellableExtensionEvent
 {
