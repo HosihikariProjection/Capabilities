@@ -2255,6 +2255,136 @@ unsafe
             && LeviLaminaEventPublisher.AgainstPosition(10, 20, 30, BlockFace.Unknown) is null
     );
 }
+// LeviLamina drop: the shim's record layout, decision write-back and service mapping.
+Check(
+    "the LeviLamina drop record is 32 bytes",
+    Marshal.SizeOf<NativeDropEvent>() == 32
+        && Marshal.OffsetOf<NativeDropEvent>(nameof(NativeDropEvent.Size)) == 0
+        && Marshal.OffsetOf<NativeDropEvent>(nameof(NativeDropEvent.Version)) == 4
+        && Marshal.OffsetOf<NativeDropEvent>(nameof(NativeDropEvent.Player)) == 8
+        && Marshal.OffsetOf<NativeDropEvent>(nameof(NativeDropEvent.Item)) == 16
+        && Marshal.OffsetOf<NativeDropEvent>(nameof(NativeDropEvent.Cancel)) == 24
+        && Marshal.OffsetOf<NativeDropEvent>(nameof(NativeDropEvent.Reserved)) == 28
+);
+unsafe
+{
+    var nativeDrop = new NativeDropEvent
+    {
+        Size = 32,
+        Version = 1,
+        Player = 0x7000,
+        Item = 0x8000,
+    };
+    var decodedDrop = LeviLaminaDropBridge.Decode(nativeDrop);
+    Check(
+        "the LeviLamina drop record decodes its borrowed pointers",
+        decodedDrop.Player == 0x7000 && decodedDrop.Item == 0x8000 && !decodedDrop.Cancel
+    );
+    decodedDrop.Cancel = true;
+    var dropPointer = stackalloc NativeDropEvent[1];
+    dropPointer[0] = nativeDrop;
+    LeviLaminaDropBridge.WriteDecision(dropPointer, decodedDrop);
+    Check(
+        "a LeviLamina drop decision writes cancel back",
+        dropPointer[0].Cancel == 1 && dropPointer[0].Player == 0x7000
+    );
+}
+
+var llDropBus = new FakeEventBus();
+var llDropBridge = new FakeLeviLaminaDropBridge();
+var llDropLogs = new List<string>();
+var llDropService = new LeviLaminaDropService(
+    llDropBridge,
+    llDropBus,
+    llDropLogs.Add,
+    record =>
+        record.Item == 0x8000
+            ? new PlayerDropItemEvent(
+                new NamedPlayerView("Alex", "12345"),
+                "Overworld",
+                1,
+                64,
+                2,
+                "minecraft:diamond_sword",
+                1,
+                new ItemMetaSnapshot(7, "Excalibur", ["Lore one"]),
+                -1
+            )
+            : null
+);
+llDropService.Start();
+Check("the LeviLamina drop service attaches its bridge", llDropBridge.AttachCount == 1);
+var llDropRecord = new LeviLaminaDropRecord { Player = 0x7000, Item = 0x8000 };
+llDropBridge.Emit(llDropRecord);
+var llDropEvent = llDropBus.Published.OfType<PlayerDropItemEvent>().Last();
+Check(
+    "a LeviLamina drop publishes the contract with metadata",
+    llDropEvent.Player.Name == "Alex"
+        && llDropEvent.Player.Xuid == "12345"
+        && llDropEvent is
+        {
+            World: "Overworld",
+            X: 1,
+            Y: 64,
+            Z: 2,
+            ItemType: "minecraft:diamond_sword",
+            Amount: 1,
+            Slot: -1,
+        }
+        && llDropEvent.Meta is { Data: 7, DisplayName: "Excalibur" }
+        && llDropEvent.Meta.Lore is ["Lore one"]
+        && !llDropRecord.Cancel
+);
+var llSkippedRecord = new LeviLaminaDropRecord { Player = 0x7000, Item = 0x8001 };
+llDropBridge.Emit(llSkippedRecord);
+Check(
+    "an unmappable LeviLamina drop is left uncancelled",
+    !llSkippedRecord.Cancel
+        && llDropBus.Published.OfType<PlayerDropItemEvent>().Count() == 1
+);
+using (llDropBus.Subscribe<PlayerDropItemEvent>(contract => contract.Cancel()))
+{
+    var llCancelledRecord = new LeviLaminaDropRecord { Player = 0x7000, Item = 0x8000 };
+    llDropBridge.Emit(llCancelledRecord);
+    Check("a cancelled LeviLamina drop writes cancel back", llCancelledRecord.Cancel);
+}
+llDropService.Stop();
+llDropService.Stop();
+Check("stopping the LeviLamina drop service detaches once", llDropBridge.DetachCount == 1);
+
+var throwingDropBridge = new FakeLeviLaminaDropBridge();
+var throwingDropService = new LeviLaminaDropService(
+    throwingDropBridge,
+    llDropBus,
+    llDropLogs.Add,
+    _ => throw new InvalidOperationException("boom")
+);
+throwingDropService.Start();
+var throwingDropRecord = new LeviLaminaDropRecord { Player = 0x7000, Item = 0x8000, Cancel = true };
+throwingDropBridge.Emit(throwingDropRecord);
+Check(
+    "a throwing LeviLamina drop mapper leaves the drop allowed",
+    !throwingDropRecord.Cancel && llDropLogs.Count > 0
+);
+throwingDropService.Stop();
+
+var refusingDropBridge = new FakeLeviLaminaDropBridge
+{
+    AttachResult = -1,
+    LastErrorText = "busy",
+};
+var refusingDropService = new LeviLaminaDropService(
+    refusingDropBridge,
+    llDropBus,
+    llDropLogs.Add
+);
+var refusedDropStart = Throws<InvalidOperationException>(() => refusingDropService.Start());
+refusingDropService.Stop();
+Check(
+    "a refused LeviLamina drop attach throws with the shim error",
+    refusedDropStart && refusingDropBridge.AttachCount == 1
+);
+
 Check(
     "interact rejects a null player",
     Throws<ArgumentNullException>(() =>
@@ -6945,6 +7075,40 @@ sealed class FakeBedrockContainerBridge : IBedrockContainerBridge
 
     public void EmitTransaction(BedrockContainerTransactionRecord record) =>
         ChangingSink?.Invoke(record);
+}
+
+sealed class FakeLeviLaminaDropBridge : ILeviLaminaDropBridge
+{
+    public int AttachResult { get; init; }
+
+    public string? LastErrorText { get; init; }
+
+    public int AttachCount { get; private set; }
+
+    public int DetachCount { get; private set; }
+
+    public Action<LeviLaminaDropRecord>? Sink { get; private set; }
+
+    public int Attach(Action<LeviLaminaDropRecord> sink)
+    {
+        AttachCount++;
+        if (AttachResult == 0)
+        {
+            Sink = sink;
+        }
+
+        return AttachResult;
+    }
+
+    public void Detach()
+    {
+        DetachCount++;
+        Sink = null;
+    }
+
+    public string? LastError() => LastErrorText;
+
+    public void Emit(LeviLaminaDropRecord record) => Sink?.Invoke(record);
 }
 
 sealed class FakeEndstoneContainerBridge : IEndstoneContainerBridge
