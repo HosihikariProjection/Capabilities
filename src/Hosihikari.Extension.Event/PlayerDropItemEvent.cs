@@ -6,9 +6,10 @@ namespace Hosihikari.Extension.Event;
 /// <remarks>
 /// Cancelling the event asks the carrier not to drop the item. <see cref="Meta"/> carries the
 /// item metadata the carrier can read (data value, custom display name and lore) as an immutable
-/// snapshot. <see cref="Slot"/> is the carrier's source slot when it reports one; Endstone and
-/// the self-hosted Bedrock bridge report <c>-1</c> (unknown), and LeviLamina publishes no drop
-/// event on this line.
+/// snapshot. <see cref="Slot"/> is the carrier's source slot when it reports one; Endstone,
+/// LeviLamina and the self-hosted Bedrock bridge report <c>-1</c> (unknown). LeviLamina publishes
+/// this event through the shim's native <c>Player::$drop</c> hook and reads its metadata from the
+/// borrowed projected stack.
 /// </remarks>
 public sealed class PlayerDropItemEvent : CancellableExtensionEvent
 {
