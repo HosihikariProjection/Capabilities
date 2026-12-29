@@ -6,6 +6,7 @@ using Hosihikari.Binding.LeviLamina;
 using Hosihikari.Carrier;
 using Hosihikari.Carrier.LeviLamina;
 using Hosihikari.Extension.Abstractions;
+using Microsoft.Extensions.Logging;
 using ContractBlockBreak = Hosihikari.Extension.Event.BlockBreakEvent;
 using ContractBlockFace = Hosihikari.Extension.Event.BlockFace;
 using ContractBlockPlace = Hosihikari.Extension.Event.BlockPlaceEvent;
@@ -67,7 +68,8 @@ namespace Hosihikari.Extension.Event.LeviLamina;
 /// favored slot hint); <c>PlayerRespawnEvent</c> feeds <c>PlayerRespawnEvent</c>;
 /// and <c>ActorHurtEvent</c> feeds <c>EntityDamageEvent</c> with the native damage reference
 /// written back and cancellation forwarded to the loader's cancellable hook.
-/// <c>PlayerDropItemEvent</c> has no loader event on this line.
+/// <c>PlayerDropItemEvent</c> comes from the shim's native <c>Player::$drop</c> hook when the
+/// shim exports it; a missing export leaves the loader events working and logs a warning.
 /// </para>
 /// <para>
 /// Block snapshots on this carrier carry the block type only: the projected <c>Block</c> surface
@@ -89,6 +91,7 @@ public sealed class EventPublisherComponent : ICarrierComponent
     private IEventBus? _bus;
     private EventBus? _nativeBus;
     private SharedHandle? _mod;
+    private LeviLaminaDropService? _dropService;
 
     /// <inheritdoc/>
     public ValueTask StartAsync(ICarrierComponentContext context, CancellationToken token)
@@ -144,6 +147,28 @@ public sealed class EventPublisherComponent : ICarrierComponent
         var (hurtName, _) = InteropActorHurt.eventId();
         Listen(hurtName, OnEntityDamage);
 
+        try
+        {
+            var dropBridge = new LeviLaminaDropBridge(
+                LeviLaminaDropBridge.DefaultPath,
+                message => context.Logger.LogWarning("{Message}", message)
+            );
+            var dropService = new LeviLaminaDropService(
+                dropBridge,
+                context.Events,
+                message => context.Logger.LogWarning("{Message}", message)
+            );
+            dropService.Start();
+            _dropService = dropService;
+        }
+        catch (Exception exception)
+        {
+            context.Logger.LogWarning(
+                exception,
+                "The LeviLamina drop bridge could not be attached; PlayerDropItemEvent is unavailable."
+            );
+        }
+
         EventExtension.MarkAvailable();
         return ValueTask.CompletedTask;
     }
@@ -151,6 +176,8 @@ public sealed class EventPublisherComponent : ICarrierComponent
     /// <inheritdoc/>
     public ValueTask StopAsync(CancellationToken token)
     {
+        _dropService?.Stop();
+        _dropService = null;
         foreach (var listener in _listeners)
         {
             listener.Dispose();
@@ -805,7 +832,7 @@ public sealed class EventPublisherComponent : ICarrierComponent
         long KillerEntityId
     );
 
-    private static (string World, int X, int Y, int Z) ReadPosition(InteropActor? actor)
+    internal static (string World, int X, int Y, int Z) ReadPosition(InteropActor? actor)
     {
         if (actor is null)
         {
