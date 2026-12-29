@@ -4,6 +4,7 @@ using Hosihikari.Carrier.LeviLamina;
 using Hosihikari.Extension.Abstractions;
 using ContractDrop = Hosihikari.Extension.Event.PlayerDropItemEvent;
 using InteropItemStack = Hosihikari.Binding.LeviLamina.Interop.ItemStack;
+using InteropItemStackBase = Hosihikari.Binding.LeviLamina.Interop.ItemStackBase;
 using InteropPlayer = Hosihikari.Binding.LeviLamina.Interop.Player;
 
 namespace Hosihikari.Extension.Event.LeviLamina;
@@ -13,9 +14,10 @@ namespace Hosihikari.Extension.Event.LeviLamina;
 /// The shim calls back before <c>Player::$drop</c> runs with borrowed player and item pointers.
 /// The service reads the projected stack's type, count, data, custom name and lore and the
 /// player's dimension and floored position, publishes <see cref="ContractDrop"/> and writes a
-/// handler's cancel decision back so the shim skips the native drop. Every failure is logged and
-/// swallowed, with the cancel decision reset to allow, so no exception crosses the native
-/// boundary.
+/// handler's cancel decision back so the shim skips the native drop. Optional metadata and
+/// position reads are guarded individually: a read that throws logs and leaves that field at its
+/// default so the event still publishes. Every other failure is logged and swallowed, with the
+/// cancel decision reset to allow, so no exception crosses the native boundary.
 /// </remarks>
 internal sealed class LeviLaminaDropService
 {
@@ -119,7 +121,7 @@ internal sealed class LeviLaminaDropService
         }
     }
 
-    private static ContractDrop? MapNative(LeviLaminaDropRecord record)
+    private ContractDrop? MapNative(LeviLaminaDropRecord record)
     {
         var player = InteropPlayer.Borrow(record.Player);
         var item = InteropItemStack.Borrow(record.Item).AsItemStackBase();
@@ -130,13 +132,12 @@ internal sealed class LeviLaminaDropService
 
         var itemType = item.getTypeName();
         var amount = (int)item.mCount;
-        var displayName = item.getCustomName();
         var meta = new ItemMetaSnapshot(
-            item.getAuxValue(),
-            displayName.Length == 0 ? null : displayName,
-            item.getCustomLore()
+            ReadData(item),
+            ReadDisplayName(item),
+            ReadLore(item)
         );
-        var (world, x, y, z) = EventPublisherComponent.ReadPosition(player.AsActor());
+        var (world, x, y, z) = ReadPosition(player);
         return new ContractDrop(
             new LeviLaminaPlayerView(player),
             world,
@@ -148,5 +149,58 @@ internal sealed class LeviLaminaDropService
             meta,
             -1
         );
+    }
+
+    private int ReadData(InteropItemStackBase item)
+    {
+        try
+        {
+            return item.getAuxValue();
+        }
+        catch (Exception exception)
+        {
+            _log($"A LeviLamina drop item data read threw: {exception}");
+            return 0;
+        }
+    }
+
+    private string? ReadDisplayName(InteropItemStackBase item)
+    {
+        try
+        {
+            var displayName = item.getCustomName();
+            return displayName.Length == 0 ? null : displayName;
+        }
+        catch (Exception exception)
+        {
+            _log($"A LeviLamina drop item display name read threw: {exception}");
+            return null;
+        }
+    }
+
+    private string[] ReadLore(InteropItemStackBase item)
+    {
+        try
+        {
+            return item.getCustomLore();
+        }
+        catch (Exception exception)
+        {
+            _log($"A LeviLamina drop item lore read threw: {exception}");
+            return [];
+        }
+    }
+
+    private (string World, int X, int Y, int Z) ReadPosition(InteropPlayer player)
+    {
+        try
+        {
+            return EventPublisherComponent.ReadPosition(player.AsActor());
+        }
+        catch (Exception exception)
+        {
+            _log($"A LeviLamina drop position read threw: {exception}");
+            return (string.Empty, 0, 0, 0);
+        }
     }
 }
