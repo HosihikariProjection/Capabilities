@@ -564,20 +564,26 @@ that only sends version 3 records keeps the post-success events and simply never
 changing event. The self-hosted Bedrock container bridge sends the same version 4 pre-transaction
 record (104 bytes, change entries 80 bytes) and version 3 post-success record (160 bytes) through
 `hosihikari_bedrock_container_attach`, with the 1.21.3 `InventoryTransaction`/`InventoryAction`
-layout pinned by static assertions: cancellation skips the original call and returns
-`InventoryTransactionError::ApiDenied` (8), and a changed amount rewrites the container-side
+layout pinned by static assertions. It detours both the legacy `InventoryTransaction::executeFull`
+path and the modern `ItemStackRequestActionHandler::handleRequestAction` path (Win RVA 26498048 /
+Linux 110600624, take/place/swap actions, request id must be negative and odd): cancellation skips
+the original call and returns `InventoryTransactionError::ApiDenied` (8) on the legacy path or
+`ItemStackNetResult::Error` on the request path, and a changed amount rewrites the container-side
 action and its uniquely paired player action before execution; unpaired or out-of-range
 writebacks are ignored with a trace and the original amount runs. The adapter maps the callback
 version/size pair, publishes the changing event in order, writes `cancel`/`write_amount` back,
 normalizes missing block coordinates to zero and an empty `ContainerType`, logs and falls back to
 the default decision when a handler throws, and fails soft when the shim lacks the exports. The
-bridge compiles with the 1.21.3 layout static assertions and its `executeFull` detour attaches
-cleanly in the local 1.21.3 probe (single owner, idempotent reattach); the probe's modern chest
-`item_stack_request` transfer returned `ok` and moved 5 items into the chest without reaching
-`InventoryTransaction::executeFull`, so no container record was observed on that path yet.
-Legacy `executeFull` transactions, cancel and writeback remain to be live-verified; wiring the
-modern request/`ItemStackNetManagerServer` entry is a follow-up (the adapter stays unit-tested
-against the 104/80/160 layouts). The
+bridge compiles with the 1.21.3 layout static assertions and its detours attach cleanly in the
+local 1.21.3 probe (single owner, idempotent reattach); a live self-hosted 1.21.3 probe against a
+chest at 0,100,0 verified the modern request path end to end: deposit and withdraw publish the v4
+changing record and v3 post record (slot0/pslot0, amount 5 diamond, `has_block` 1, container id 2,
+type 0), cancelling returns `status:error` with no v3 record and a follow-up request for the same
+stack deposits 5 with no ghost items, `write_amount=2` moves 2 on both deposit and withdraw (both
+the response and the v3 record report 2), and `write_amount=9` is ignored and moves 5. Limits:
+multi-action requests, the cursor slot, and actions other than take/place/swap remain gaps; the
+legacy `executeFull` path only passed the attach probe and was not separately live-verified. The
+adapter stays unit-tested against the 104/80/160 layouts. The
 contract, v4 decode/writeback and service decisions are unit-tested and
 live-verified by Proton's M1.2-b Endstone smoke on Endstone 0.11.16 + BDS 1.26.65.1 (payload
 Shim `4f8c3c3f…`, Extension.Event.Endstone `a9c8b1a1…`, Extension.Event `cd45a97d…`; 24 PASS + 1 SKIP): cancelling a 3-bread
