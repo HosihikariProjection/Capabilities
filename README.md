@@ -23,7 +23,7 @@ above them (Design ADR-0028).
 | `Hosihikari.Extension.UI.LeviLamina`    | LeviLamina form adapter and component                    | 26.60.12-r0                              |
 | `Hosihikari.Extension.UI.Bedrock`       | Self-hosted Bedrock form adapter and component           | 1.21.3-r0                                |
 | `Hosihikari.Carrier.LeviLamina`         | LeviLamina carrier component (server-thread context)     | 26.60.8-r0                               |
-| `Hosihikari.Carrier.Endstone`           | Endstone carrier components and the host-handle contract | 0.11.16-r0                               |
+| `Hosihikari.Carrier.Endstone`           | Endstone carrier components and the host-handle contract | 0.11.15-r0                               |
 | `Hosihikari.Extension.Async`            | Async capability (server-thread scheduling)              | 0.1.0                                    |
 | `Hosihikari.Extension.Async.LeviLamina` | LeviLamina async adapter                                 | 26.60.8-r0                               |
 | `Hosihikari.Extension.Async.Endstone`   | Endstone async adapter and component                     | follows the Endstone Idiomatic version   |
