@@ -415,9 +415,14 @@ drop. Detach closes the admission gate, restores the prologue and drains in-flig
 shim without the exports logs one warning and leaves the other LeviLamina events running. Limits
 carried openly: the projected `Block` surface has no block-state enumeration, so `BlockStates` is empty
 and `BlockStatesJson` null on every block snapshot (place also reads the held item's type); only
-`RightClickBlock` interactions are raised (no left-click or air actions); the new events are
-compiled and mapping-tested but their live triggers are not yet smoke-verified on this line (the
-drop bridge probe result is recorded in the roadmap).
+`RightClickBlock` interactions are raised (no left-click or air actions); the other new events
+are compiled and mapping-tested but their live triggers are not yet smoke-verified on this line.
+The drop bridge probe on LL 26.60.14 / BDS 1.26.60.6 verifies attach ownership, detach draining,
+the 32-byte version 1 record, cancel skipping the original (`forward` delta 0) and default
+forwarding once (delta 1); a real client `player_action`/`item_stack_request` drop did not reach
+`Player::$drop` in that probe, and projections missing from the PreLoader runtime data
+(`getCustomName`, `getNameTag`, ...) throw inside the callback, so the adapter falls back field by
+field to metadata defaults (`mCount`, `getAuxValue`, `getTypeName` and `getRealName` work).
 
 LeviLamina also publishes `PlayerRespawnEvent` and `EntityDamageEvent` from the loader's
 `PlayerRespawnEvent` and `ActorHurtEvent` events. The respawn event is non-cancellable and maps
@@ -566,6 +571,13 @@ writebacks are ignored with a trace and the original amount runs. The adapter ma
 version/size pair, publishes the changing event in order, writes `cancel`/`write_amount` back,
 normalizes missing block coordinates to zero and an empty `ContainerType`, logs and falls back to
 the default decision when a handler throws, and fails soft when the shim lacks the exports. The
+bridge compiles with the 1.21.3 layout static assertions and its `executeFull` detour attaches
+cleanly in the local 1.21.3 probe (single owner, idempotent reattach); the probe's modern chest
+`item_stack_request` transfer returned `ok` and moved 5 items into the chest without reaching
+`InventoryTransaction::executeFull`, so no container record was observed on that path yet.
+Legacy `executeFull` transactions, cancel and writeback remain to be live-verified; wiring the
+modern request/`ItemStackNetManagerServer` entry is a follow-up (the adapter stays unit-tested
+against the 104/80/160 layouts). The
 contract, v4 decode/writeback and service decisions are unit-tested and
 live-verified by Proton's M1.2-b Endstone smoke on Endstone 0.11.16 + BDS 1.26.65.1 (payload
 Shim `4f8c3c3f…`, Extension.Event.Endstone `a9c8b1a1…`, Extension.Event `cd45a97d…`; 24 PASS + 1 SKIP): cancelling a 3-bread
