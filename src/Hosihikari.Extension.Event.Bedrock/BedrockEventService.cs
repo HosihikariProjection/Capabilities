@@ -5,13 +5,13 @@ namespace Hosihikari.Extension.Event.Bedrock;
 
 /// <summary>The event capability over the self-hosted carrier's hooks.</summary>
 /// <remarks>
-/// Join, leave, chat, block, interaction, command, death, drop and pickup events publish the
-/// matching contracts; cancellable contracts write the shim's cancel action back, and chat and
-/// command replacements travel through the shim's rewrite buffer. Drop and pickup carry the item
-/// metadata and slot hint the bridge reported. Events dispatch synchronously
-/// on the server thread, inside the native handler, so handlers must not block and the player
-/// view is only valid for the callback. A rewrite that would not fit the shim's buffer falls
-/// back to the original text instead of being truncated.
+/// join, leave, chat, block, interaction, command, death, drop, pickup, entity spawn/remove and
+/// explosion events publish the matching contracts; cancellable contracts write the shim's cancel
+/// action back, and chat and command replacements travel through the shim's rewrite buffer. Drop
+/// and pickup carry the item metadata and slot hint the bridge reported. Events dispatch
+/// synchronously on the server thread, inside the native handler, so handlers must not block and
+/// the player view is only valid for the callback. A rewrite that would not fit the shim's buffer
+/// falls back to the original text instead of being truncated.
 /// </remarks>
 internal sealed class BedrockEventService
 {
@@ -119,6 +119,18 @@ internal sealed class BedrockEventService
                     break;
                 case BedrockEventKind.PlayerPickupItem:
                     DispatchPlayerPickupItem(source);
+                    break;
+                case BedrockEventKind.EntitySpawn:
+                    DispatchEntitySpawn(source);
+                    break;
+                case BedrockEventKind.EntityRemove:
+                    DispatchEntityRemove(source);
+                    break;
+                case BedrockEventKind.EntityExplode:
+                    DispatchEntityExplode(source);
+                    break;
+                case BedrockEventKind.BlockExplode:
+                    DispatchBlockExplode(source);
                     break;
                 default:
                     _log($"An unknown event kind was received: {(int)source.Kind}.");
@@ -363,6 +375,69 @@ internal sealed class BedrockEventService
             source.Amount,
             meta,
             slot
+        );
+        _bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            source.Cancelled = true;
+        }
+    }
+
+    private void DispatchEntitySpawn(BedrockEvent source)
+    {
+        var contract = new EntitySpawnEvent(
+            source.EntityType,
+            source.EntityId,
+            source.World,
+            source.X,
+            source.Y,
+            source.Z
+        );
+        _bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            source.Cancelled = true;
+        }
+    }
+
+    private void DispatchEntityRemove(BedrockEvent source) =>
+        _bus.Publish(
+            new EntityRemoveEvent(
+                source.EntityType,
+                source.EntityId,
+                source.World,
+                source.X,
+                source.Y,
+                source.Z
+            )
+        );
+
+    private void DispatchEntityExplode(BedrockEvent source)
+    {
+        var contract = new EntityExplodeEvent(
+            source.EntityType,
+            source.EntityId,
+            source.World,
+            source.X,
+            source.Y,
+            source.Z
+        );
+        _bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            source.Cancelled = true;
+        }
+    }
+
+    private void DispatchBlockExplode(BedrockEvent source)
+    {
+        var contract = new BlockExplodeEvent(
+            source.World,
+            source.X,
+            source.Y,
+            source.Z,
+            source.BlockType,
+            ReadBlockStates(source.BlockStates)
         );
         _bus.Publish(contract);
         if (contract.IsCancelled)

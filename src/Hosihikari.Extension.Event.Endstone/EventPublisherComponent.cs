@@ -5,6 +5,7 @@ using Hosihikari.Carrier.Endstone;
 using Hosihikari.Extension.Abstractions;
 using Microsoft.Extensions.Logging;
 using ContractBlockBreak = Hosihikari.Extension.Event.BlockBreakEvent;
+using ContractBlockExplode = Hosihikari.Extension.Event.BlockExplodeEvent;
 using ContractBlockFace = Hosihikari.Extension.Event.BlockFace;
 using ContractBlockPlace = Hosihikari.Extension.Event.BlockPlaceEvent;
 using ContractBlockSnapshot = Hosihikari.Extension.Event.BlockSnapshot;
@@ -16,6 +17,9 @@ using ContractDamage = Hosihikari.Extension.Event.EntityDamageEvent;
 using ContractDeath = Hosihikari.Extension.Event.EntityDeathEvent;
 using ContractDropItem = Hosihikari.Extension.Event.PlayerDropItemEvent;
 using ContractEntityContainer = Hosihikari.Extension.Event.EntityContainerTransactionEvent;
+using ContractEntityExplode = Hosihikari.Extension.Event.EntityExplodeEvent;
+using ContractEntityRemove = Hosihikari.Extension.Event.EntityRemoveEvent;
+using ContractEntitySpawn = Hosihikari.Extension.Event.EntitySpawnEvent;
 using ContractEquipmentSnapshot = Hosihikari.Extension.Event.EntityEquipmentSnapshot;
 using ContractGameMode = Hosihikari.Extension.Event.GameMode;
 using ContractGameModeChange = Hosihikari.Extension.Event.PlayerGameModeChangeEvent;
@@ -92,6 +96,14 @@ namespace Hosihikari.Extension.Event.Endstone;
 /// back to the native event before the death fallback runs. <c>PlayerRespawnEvent</c> and
 /// <c>PlayerGameModeChangeEvent</c> feed the matching observation/cancellable contracts; only
 /// the game mode change is cancellable.
+/// </para>
+/// <para>
+/// <c>ActorSpawnEvent</c>, <c>ActorRemoveEvent</c>, <c>ActorExplodeEvent</c> and
+/// <c>BlockExplodeEvent</c> feed <c>EntitySpawnEvent</c>, <c>EntityRemoveEvent</c>,
+/// <c>EntityExplodeEvent</c> and <c>BlockExplodeEvent</c>. Spawn and the two explosions are
+/// cancellable and write the cancel back to the native event; removal is observation-only,
+/// skips players and shares the <c>ActorRemoveEvent</c> listener with the death fallback.
+/// Explosion block lists are not exposed in this batch.
 /// </para>
 /// <para>
 /// <c>PlayerKickEvent</c>, <c>PlayerLoginEvent</c>, <c>PlayerMoveEvent</c>,
@@ -281,6 +293,15 @@ public sealed class EventPublisherComponent : ICarrierComponent
                     OnPlayerItemConsume,
                     scope: scope
                 )
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "ActorSpawnEvent", OnActorSpawn, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "ActorExplodeEvent", OnActorExplode, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "BlockExplodeEvent", OnBlockExplode, scope: scope)
             );
             _subscriptions.Add(
                 EventBus.Register(plugin, "ActorDeathEvent", OnActorDeath, scope: scope)
@@ -1754,6 +1775,85 @@ public sealed class EventPublisherComponent : ICarrierComponent
         ContractLocation location
     ) => new(location.World, location.X, location.Y, location.Z, location.Yaw, location.Pitch);
 
+    private void OnActorSpawn(NativeEvent native)
+    {
+        if (native.AsActorSpawn() is not { Actor: { } actor } spawn)
+        {
+            return;
+        }
+
+        var (world, x, y, z) = ReadPosition(actor);
+        var contract = new ContractEntitySpawn(actor.Type, actor.Id, world, x, y, z);
+        _bus?.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            spawn.Cancel();
+        }
+    }
+
+    private void OnActorExplode(NativeEvent native)
+    {
+        if (native.AsActorExplode() is not { } explode)
+        {
+            return;
+        }
+
+        var actor = explode.Actor;
+        var location = explode.Location;
+        string world;
+        int x;
+        int y;
+        int z;
+        if (location is not null)
+        {
+            world = location.World;
+            x = (int)MathF.Floor(location.X);
+            y = (int)MathF.Floor(location.Y);
+            z = (int)MathF.Floor(location.Z);
+        }
+        else
+        {
+            (world, x, y, z) = ReadPosition(actor);
+        }
+
+        var contract = new ContractEntityExplode(
+            actor?.Type ?? string.Empty,
+            actor?.Id ?? 0,
+            world,
+            x,
+            y,
+            z
+        );
+        _bus?.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            explode.Cancel();
+        }
+    }
+
+    private void OnBlockExplode(NativeEvent native)
+    {
+        if (native.AsBlockExplode() is not { Block: { } block } explode)
+        {
+            return;
+        }
+
+        using var data = block.Data;
+        var contract = new ContractBlockExplode(
+            block.Dimension?.getName() ?? string.Empty,
+            block.X,
+            block.Y,
+            block.Z,
+            block.Type,
+            data?.BlockStates
+        );
+        _bus?.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            explode.Cancel();
+        }
+    }
+
     private void OnActorRemove(NativeEvent native)
     {
         if (native.AsActorRemove() is not { Actor: { } actor })
@@ -1767,6 +1867,9 @@ public sealed class EventPublisherComponent : ICarrierComponent
         {
             return;
         }
+
+        var (world, x, y, z) = ReadPosition(actor);
+        _bus?.Publish(new ContractEntityRemove(actor.Type, id, world, x, y, z));
 
         // Armor stands extend Mob in Bedrock, yet removal (including /kill) can happen with a
         // non-zero health, so they publish regardless of mob health and even when AsMob() is null.

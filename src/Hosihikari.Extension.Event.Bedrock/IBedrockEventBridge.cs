@@ -13,6 +13,10 @@ internal enum BedrockEventKind
     EntityDeath = 7,
     PlayerDropItem = 8,
     PlayerPickupItem = 9,
+    EntitySpawn = 10,
+    EntityRemove = 11,
+    EntityExplode = 12,
+    BlockExplode = 13,
 }
 
 /// <summary>What the shim should do with the native handler call.</summary>
@@ -74,10 +78,10 @@ internal sealed class BedrockEvent
     /// <summary>The block or entity z coordinate.</summary>
     public int Z { get; init; }
 
-    /// <summary>The block's identifier, for block and block interaction events.</summary>
+    /// <summary>The block's identifier, for block, block interaction and block explosion events.</summary>
     public string BlockType { get; init; } = string.Empty;
 
-    /// <summary>The block states as a JSON object, for block and block interaction events.</summary>
+    /// <summary>The block states as a JSON object, for block, block interaction and block explosion events.</summary>
     public string BlockStates { get; init; } = string.Empty;
 
     /// <summary>The item's identifier, for block break/place (the held item), drop and pickup events, and player interaction.</summary>
@@ -160,6 +164,9 @@ internal sealed class BedrockEvent
 
     /// <summary>The dead entity's type identifier, for death only.</summary>
     public string EntityType { get; init; } = string.Empty;
+
+    /// <summary>The entity's unique id, for spawn, remove and entity explosion events on version 7 shims; zero when none.</summary>
+    public long EntityId { get; init; }
 
     /// <summary>The damage type identifier, for death only.</summary>
     public string DamageType { get; init; } = string.Empty;
