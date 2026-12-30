@@ -2066,6 +2066,156 @@ Check(
     )
 );
 
+// Entity lifecycle and explosion events: layered spawn data, observation-only remove and cancels.
+var spawnEvent = new EntitySpawnEvent(
+    "minecraft:zombie",
+    42,
+    "minecraft:overworld",
+    10,
+    64,
+    -5
+);
+Check(
+    "spawn keeps its entity fields",
+    spawnEvent is
+    {
+        EntityType: "minecraft:zombie",
+        EntityId: 42,
+        World: "minecraft:overworld",
+        X: 10,
+        Y: 64,
+        Z: -5
+    }
+);
+Check("spawn starts uncancelled", !spawnEvent.IsCancelled);
+spawnEvent.Cancel();
+Check("spawn cancels", spawnEvent.IsCancelled);
+var fallbackSpawn = new EntitySpawnEvent(string.Empty, 0, string.Empty, 0, 0, 0);
+Check(
+    "spawn allows empty carrier fields",
+    fallbackSpawn is { EntityType: "", EntityId: 0, World: "" }
+);
+Check(
+    "spawn rejects a null entity type",
+    Throws<ArgumentNullException>(() => new EntitySpawnEvent(null!, 0, "w", 0, 0, 0))
+);
+Check(
+    "spawn rejects a null world",
+    Throws<ArgumentNullException>(() => new EntitySpawnEvent("t", 0, null!, 0, 0, 0))
+);
+
+var removeEvent = new EntityRemoveEvent(
+    "minecraft:armor_stand",
+    77,
+    "minecraft:the_end",
+    1,
+    2,
+    3
+);
+Check(
+    "remove keeps its entity fields",
+    removeEvent is
+    {
+        EntityType: "minecraft:armor_stand",
+        EntityId: 77,
+        World: "minecraft:the_end",
+        X: 1,
+        Y: 2,
+        Z: 3
+    }
+);
+Check(
+    "remove is observation only",
+    removeEvent is ExtensionEvent and not CancellableExtensionEvent
+);
+Check(
+    "remove rejects a null entity type",
+    Throws<ArgumentNullException>(() => new EntityRemoveEvent(null!, 0, "w", 0, 0, 0))
+);
+Check(
+    "remove rejects a null world",
+    Throws<ArgumentNullException>(() => new EntityRemoveEvent("t", 0, null!, 0, 0, 0))
+);
+
+var explodeEvent = new EntityExplodeEvent("minecraft:creeper", 9, "minecraft:nether", -1, 70, 4);
+Check(
+    "entity explode keeps its fields",
+    explodeEvent is
+    {
+        EntityType: "minecraft:creeper",
+        EntityId: 9,
+        World: "minecraft:nether",
+        X: -1,
+        Y: 70,
+        Z: 4
+    }
+);
+Check("entity explode starts uncancelled", !explodeEvent.IsCancelled);
+explodeEvent.Cancel();
+Check("entity explode cancels", explodeEvent.IsCancelled);
+Check(
+    "entity explode rejects a null entity type",
+    Throws<ArgumentNullException>(() => new EntityExplodeEvent(null!, 0, "w", 0, 0, 0))
+);
+Check(
+    "entity explode rejects a null world",
+    Throws<ArgumentNullException>(() => new EntityExplodeEvent("t", 0, null!, 0, 0, 0))
+);
+
+var explodeStates = new Dictionary<string, object>
+{
+    ["part"] = "foot",
+    ["occupied"] = false,
+};
+var blockExplodeEvent = new BlockExplodeEvent(
+    "minecraft:overworld",
+    2,
+    64,
+    8,
+    "minecraft:bed",
+    explodeStates
+);
+Check(
+    "block explode keeps its snapshot",
+    blockExplodeEvent is
+    {
+        World: "minecraft:overworld",
+        X: 2,
+        Y: 64,
+        Z: 8,
+        BlockType: "minecraft:bed"
+    }
+        && blockExplodeEvent.BlockStates.Count == 2
+        && (string)blockExplodeEvent.BlockStates["part"] == "foot"
+        && blockExplodeEvent.BlockStates["occupied"] is false
+        && blockExplodeEvent.BlockStatesJson
+            == """{"occupied":false,"part":"foot"}"""
+);
+explodeStates["part"] = "head";
+Check(
+    "block explode copies the source states",
+    (string)blockExplodeEvent.BlockStates["part"] == "foot"
+);
+Check("block explode starts uncancelled", !blockExplodeEvent.IsCancelled);
+blockExplodeEvent.Cancel();
+Check("block explode cancels", blockExplodeEvent.IsCancelled);
+Check(
+    "block explode defaults to empty states",
+    new BlockExplodeEvent("w", 0, 0, 0, "t") is
+    {
+        BlockStates.Count: 0,
+        BlockStatesJson: null
+    }
+);
+Check(
+    "block explode rejects a null world",
+    Throws<ArgumentNullException>(() => new BlockExplodeEvent(null!, 0, 0, 0, "t"))
+);
+Check(
+    "block explode rejects a null type",
+    Throws<ArgumentNullException>(() => new BlockExplodeEvent("w", 0, 0, 0, null!))
+);
+
 // Player interaction: block clicks carry the block snapshot, air clicks carry no block; both cancel.
 var interactStates = new Dictionary<string, object> { ["stone_type"] = "stone" };
 var interactEvent = new PlayerInteractEvent(
@@ -2383,6 +2533,306 @@ refusingDropService.Stop();
 Check(
     "a refused LeviLamina drop attach throws with the shim error",
     refusedDropStart && refusingDropBridge.AttachCount == 1
+);
+
+// LeviLamina entity hooks: record layout, decision write-back and service mapping.
+Check(
+    "the LeviLamina entity record is 112 bytes",
+    Marshal.SizeOf<NativeEntityEvent>() == 112
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.Size)) == 0
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.Version)) == 4
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.Kind)) == 8
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.Cancel)) == 12
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.Actor)) == 16
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.X)) == 24
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.Y)) == 28
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.Z)) == 32
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.Reserved)) == 36
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.EntityId)) == 40
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.World)) == 48
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.EntityType)) == 64
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.BlockType)) == 80
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.BlockStates)) == 96
+);
+unsafe
+{
+    var worldText = Encoding.UTF8.GetBytes("Overworld");
+    var entityText = Encoding.UTF8.GetBytes("minecraft:creeper");
+    var blockText = Encoding.UTF8.GetBytes("minecraft:bed");
+    var statesText = Encoding.UTF8.GetBytes("{\"occupied\":false}");
+    fixed (byte* worldPointer = worldText)
+    fixed (byte* entityPointer = entityText)
+    fixed (byte* blockPointer = blockText)
+    fixed (byte* statesPointer = statesText)
+    {
+        var nativeEntity = new NativeEntityEvent
+        {
+            Size = 112,
+            Version = 1,
+            Kind = (int)LeviLaminaEntityKind.BlockExplode,
+            Actor = 0x7100,
+            X = -3,
+            Y = 64,
+            Z = 9,
+            EntityId = 55,
+            World = new NativeEntityStringView
+            {
+                Data = (nint)worldPointer,
+                Size = (nuint)worldText.Length,
+            },
+            EntityType = new NativeEntityStringView
+            {
+                Data = (nint)entityPointer,
+                Size = (nuint)entityText.Length,
+            },
+            BlockType = new NativeEntityStringView
+            {
+                Data = (nint)blockPointer,
+                Size = (nuint)blockText.Length,
+            },
+            BlockStates = new NativeEntityStringView
+            {
+                Data = (nint)statesPointer,
+                Size = (nuint)statesText.Length,
+            },
+        };
+        var decodedEntity = LeviLaminaEntityBridge.Decode(nativeEntity);
+        Check(
+            "the LeviLamina entity record decodes its fields and strings",
+            decodedEntity is
+            {
+                Kind: (int)LeviLaminaEntityKind.BlockExplode,
+                Actor: 0x7100,
+                X: -3,
+                Y: 64,
+                Z: 9,
+                EntityId: 55,
+                World: "Overworld",
+                EntityType: "minecraft:creeper",
+                BlockType: "minecraft:bed",
+                BlockStates: "{\"occupied\":false}",
+                Cancel: false,
+            }
+        );
+        decodedEntity.Cancel = true;
+        var entityPointerOut = stackalloc NativeEntityEvent[1];
+        entityPointerOut[0] = nativeEntity;
+        LeviLaminaEntityBridge.WriteDecision(entityPointerOut, decodedEntity);
+        Check(
+            "a LeviLamina entity decision writes cancel back",
+            entityPointerOut[0].Cancel == 1 && entityPointerOut[0].Actor == 0x7100
+        );
+    }
+}
+
+var llEntityBus = new FakeEventBus();
+var llEntityBridge = new FakeLeviLaminaEntityBridge();
+var llEntityLogs = new List<string>();
+var llEntityService = new LeviLaminaEntityService(
+    llEntityBridge,
+    llEntityBus,
+    llEntityLogs.Add
+);
+llEntityService.Start();
+Check("the LeviLamina entity service attaches its bridge", llEntityBridge.AttachCount == 1);
+var llRemoveRecord = new LeviLaminaEntityRecord
+{
+    Kind = (int)LeviLaminaEntityKind.EntityRemove,
+    EntityType = "minecraft:armor_stand",
+    EntityId = 81,
+    World = "Overworld",
+    X = 1,
+    Y = 64,
+    Z = 2,
+};
+llEntityBridge.Emit(llRemoveRecord);
+var llRemoveEvent = llEntityBus.Published.OfType<EntityRemoveEvent>().Last();
+Check(
+    "a LeviLamina entity remove publishes the contract",
+    llRemoveEvent is
+    {
+        EntityType: "minecraft:armor_stand",
+        EntityId: 81,
+        World: "Overworld",
+        X: 1,
+        Y: 64,
+        Z: 2,
+    }
+        && !llRemoveRecord.Cancel
+);
+var llExplodeRecord = new LeviLaminaEntityRecord
+{
+    Kind = (int)LeviLaminaEntityKind.EntityExplode,
+    EntityType = "minecraft:creeper",
+    EntityId = 82,
+    World = "Nether",
+    X = -4,
+    Y = 80,
+    Z = 7,
+};
+llEntityBridge.Emit(llExplodeRecord);
+var llExplodeEvent = llEntityBus.Published.OfType<EntityExplodeEvent>().Last();
+Check(
+    "a LeviLamina entity explode publishes the contract",
+    llExplodeEvent is
+    {
+        EntityType: "minecraft:creeper",
+        EntityId: 82,
+        World: "Nether",
+        X: -4,
+        Y: 80,
+        Z: 7,
+    }
+        && !llExplodeRecord.Cancel
+);
+using (llEntityBus.Subscribe<EntityExplodeEvent>(contract => contract.Cancel()))
+{
+    var llCancelledExplode = new LeviLaminaEntityRecord
+    {
+        Kind = (int)LeviLaminaEntityKind.EntityExplode,
+        EntityType = "minecraft:creeper",
+        EntityId = 83,
+        World = "Nether",
+    };
+    llEntityBridge.Emit(llCancelledExplode);
+    Check("a cancelled LeviLamina entity explode writes cancel back", llCancelledExplode.Cancel);
+}
+var llBlockExplodeRecord = new LeviLaminaEntityRecord
+{
+    Kind = (int)LeviLaminaEntityKind.BlockExplode,
+    World = "TheEnd",
+    X = 5,
+    Y = 70,
+    Z = -6,
+    BlockType = "minecraft:bed",
+    BlockStates = "{\"occupied\":false,\"part\":\"foot\"}",
+};
+llEntityBridge.Emit(llBlockExplodeRecord);
+var llBlockExplodeEvent = llEntityBus.Published.OfType<BlockExplodeEvent>().Last();
+Check(
+    "a LeviLamina block explode publishes the block snapshot",
+    llBlockExplodeEvent is
+    {
+        World: "TheEnd",
+        X: 5,
+        Y: 70,
+        Z: -6,
+        BlockType: "minecraft:bed",
+    }
+        && llBlockExplodeEvent.BlockStates.Count == 2
+        && llBlockExplodeEvent.BlockStates["occupied"] is false
+        && (string)llBlockExplodeEvent.BlockStates["part"] == "foot"
+        && llBlockExplodeEvent.BlockStatesJson == "{\"occupied\":false,\"part\":\"foot\"}"
+        && !llBlockExplodeRecord.Cancel
+);
+using (llEntityBus.Subscribe<BlockExplodeEvent>(contract => contract.Cancel()))
+{
+    var llCancelledBlockExplode = new LeviLaminaEntityRecord
+    {
+        Kind = (int)LeviLaminaEntityKind.BlockExplode,
+        World = "TheEnd",
+        BlockType = "minecraft:bed",
+        BlockStates = "{}",
+    };
+    llEntityBridge.Emit(llCancelledBlockExplode);
+    Check(
+        "a cancelled LeviLamina block explode writes cancel back",
+        llCancelledBlockExplode.Cancel
+    );
+}
+var llBadStatesRecord = new LeviLaminaEntityRecord
+{
+    Kind = (int)LeviLaminaEntityKind.BlockExplode,
+    World = "Overworld",
+    BlockType = "minecraft:bed",
+    BlockStates = "{\"bad\":1.5}",
+};
+llEntityBridge.Emit(llBadStatesRecord);
+Check(
+    "malformed LeviLamina block states fall back to empty and are logged",
+    llEntityBus.Published.OfType<BlockExplodeEvent>().Last() is
+    {
+        BlockStates.Count: 0,
+        BlockStatesJson: null,
+    } && llEntityLogs.Count > 0
+);
+var llUnknownRecord = new LeviLaminaEntityRecord { Kind = 99 };
+llEntityBridge.Emit(llUnknownRecord);
+Check(
+    "an unknown LeviLamina entity kind is ignored and logged",
+    llEntityLogs.Any(line => line.Contains("unknown", StringComparison.OrdinalIgnoreCase))
+);
+var llSpawnRecord = new LeviLaminaEntityRecord
+{
+    Kind = (int)LeviLaminaEntityKind.EntitySpawn,
+    EntityType = "minecraft:zombie",
+    EntityId = 0,
+    World = "Overworld",
+    X = 2,
+    Y = 65,
+    Z = 3,
+};
+llEntityBridge.Emit(llSpawnRecord);
+Check(
+    "a LeviLamina entity spawn record publishes and cancels",
+    llEntityBus.Published.OfType<EntitySpawnEvent>().Last() is
+    {
+        EntityType: "minecraft:zombie",
+        EntityId: 0,
+        World: "Overworld",
+        X: 2,
+        Y: 65,
+        Z: 3,
+    }
+);
+using (llEntityBus.Subscribe<EntitySpawnEvent>(contract => contract.Cancel()))
+{
+    var llCancelledSpawn = new LeviLaminaEntityRecord
+    {
+        Kind = (int)LeviLaminaEntityKind.EntitySpawn,
+    };
+    llEntityBridge.Emit(llCancelledSpawn);
+    Check("a cancelled LeviLamina spawn record writes cancel back", llCancelledSpawn.Cancel);
+}
+var throwingEntityBus = new ThrowingEventBus();
+var throwingEntityBridge = new FakeLeviLaminaEntityBridge();
+var throwingEntityLogs = new List<string>();
+var throwingEntityService = new LeviLaminaEntityService(
+    throwingEntityBridge,
+    throwingEntityBus,
+    throwingEntityLogs.Add
+);
+throwingEntityService.Start();
+var throwingEntityRecord = new LeviLaminaEntityRecord
+{
+    Kind = (int)LeviLaminaEntityKind.EntityExplode,
+    Cancel = true,
+};
+throwingEntityBridge.Emit(throwingEntityRecord);
+Check(
+    "a throwing LeviLamina entity mapper leaves the explosion allowed",
+    !throwingEntityRecord.Cancel && throwingEntityLogs.Count > 0
+);
+throwingEntityService.Stop();
+llEntityService.Stop();
+llEntityService.Stop();
+Check("stopping the LeviLamina entity service detaches once", llEntityBridge.DetachCount == 1);
+
+var refusingEntityBridge = new FakeLeviLaminaEntityBridge
+{
+    AttachResult = -1,
+    LastErrorText = "busy",
+};
+var refusingEntityService = new LeviLaminaEntityService(
+    refusingEntityBridge,
+    llEntityBus,
+    llEntityLogs.Add
+);
+var refusedEntityStart = Throws<InvalidOperationException>(() => refusingEntityService.Start());
+refusingEntityService.Stop();
+Check(
+    "a refused LeviLamina entity attach throws with the shim error",
+    refusedEntityStart && refusingEntityBridge.AttachCount == 1
 );
 
 Check(
@@ -3703,7 +4153,7 @@ Check(
     }
 
     // Version 5 record layout and payload helpers.
-    Check("the Bedrock event record is 488 bytes", Marshal.SizeOf<NativeEvent>() == 488);
+    Check("the Bedrock event record is 496 bytes", Marshal.SizeOf<NativeEvent>() == 496);
     Check(
         "the Bedrock event v2 fields start at offset 96",
         Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.Killer)).ToInt32() == 96
@@ -3755,6 +4205,10 @@ Check(
             && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.ItemSlot)).ToInt32() == 452
             && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.ItemDisplayName)).ToInt32() == 456
             && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.ItemLore)).ToInt32() == 472
+    );
+    Check(
+        "the Bedrock event v7 entity id sits at offset 488",
+        Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.EntityId)).ToInt32() == 488
     );
     Check(
         "Bedrock block states parse bool/string/int values",
@@ -4457,6 +4911,144 @@ Check(
         };
         eventBridge.Emit(cancelledPickup);
         Check("a cancelled pickup is written back", cancelledPickup.Cancelled);
+    }
+
+    // Entity spawn, remove and explosion events: layered entity fields and cancel write-back.
+    var entitySpawnEvent = new BedrockEvent
+    {
+        Kind = BedrockEventKind.EntitySpawn,
+        EntityType = "minecraft:zombie",
+        EntityId = 0,
+        World = "Overworld",
+        X = 3,
+        Y = 64,
+        Z = -4,
+    };
+    eventBridge.Emit(entitySpawnEvent);
+    var entitySpawnPublished = eventBus.Published.OfType<EntitySpawnEvent>().Last();
+    Check(
+        "an entity spawn publishes the contract",
+        entitySpawnPublished is
+        {
+            EntityType: "minecraft:zombie",
+            EntityId: 0,
+            World: "Overworld",
+            X: 3,
+            Y: 64,
+            Z: -4,
+        } && !entitySpawnEvent.Cancelled
+    );
+    using (eventBus.Subscribe<EntitySpawnEvent>(contract => contract.Cancel()))
+    {
+        var cancelledSpawn = new BedrockEvent
+        {
+            Kind = BedrockEventKind.EntitySpawn,
+            EntityType = "minecraft:zombie",
+            World = "Overworld",
+        };
+        eventBridge.Emit(cancelledSpawn);
+        Check("a cancelled entity spawn is written back", cancelledSpawn.Cancelled);
+    }
+    var entityRemoveEvent = new BedrockEvent
+    {
+        Kind = BedrockEventKind.EntityRemove,
+        EntityType = "minecraft:armor_stand",
+        EntityId = 91,
+        World = "Nether",
+        X = -5,
+        Y = 72,
+        Z = 8,
+    };
+    eventBridge.Emit(entityRemoveEvent);
+    var entityRemovePublished = eventBus.Published.OfType<EntityRemoveEvent>().Last();
+    Check(
+        "an entity remove publishes the observation-only contract",
+        entityRemovePublished is
+        {
+            EntityType: "minecraft:armor_stand",
+            EntityId: 91,
+            World: "Nether",
+            X: -5,
+            Y: 72,
+            Z: 8,
+        } && !entityRemoveEvent.Cancelled
+    );
+    var entityExplodeEvent = new BedrockEvent
+    {
+        Kind = BedrockEventKind.EntityExplode,
+        EntityType = "minecraft:creeper",
+        EntityId = 92,
+        World = "TheEnd",
+        X = 9,
+        Y = 70,
+        Z = -2,
+    };
+    eventBridge.Emit(entityExplodeEvent);
+    var entityExplodePublished = eventBus.Published.OfType<EntityExplodeEvent>().Last();
+    Check(
+        "an entity explode publishes the contract",
+        entityExplodePublished is
+        {
+            EntityType: "minecraft:creeper",
+            EntityId: 92,
+            World: "TheEnd",
+            X: 9,
+            Y: 70,
+            Z: -2,
+        } && !entityExplodeEvent.Cancelled
+    );
+    using (eventBus.Subscribe<EntityExplodeEvent>(contract => contract.Cancel()))
+    {
+        var cancelledExplode = new BedrockEvent
+        {
+            Kind = BedrockEventKind.EntityExplode,
+            EntityType = "minecraft:creeper",
+            World = "TheEnd",
+        };
+        eventBridge.Emit(cancelledExplode);
+        Check("a cancelled entity explode is written back", cancelledExplode.Cancelled);
+    }
+    var bedrockBlockExplodeEvent = new BedrockEvent
+    {
+        Kind = BedrockEventKind.BlockExplode,
+        EntityId = 0,
+        World = "Overworld",
+        X = 6,
+        Y = 60,
+        Z = 7,
+        BlockType = "minecraft:bed",
+        BlockStates = "{\"occupied\":false,\"part\":\"foot\"}",
+    };
+    eventBridge.Emit(bedrockBlockExplodeEvent);
+    var blockExplodePublished = eventBus.Published.OfType<BlockExplodeEvent>().Last();
+    Check(
+        "a block explode publishes the block snapshot",
+        blockExplodePublished is
+        {
+            World: "Overworld",
+            X: 6,
+            Y: 60,
+            Z: 7,
+            BlockType: "minecraft:bed",
+        }
+            && blockExplodePublished.BlockStates.Count == 2
+            && blockExplodePublished.BlockStates["occupied"] is false
+            && (string)blockExplodePublished.BlockStates["part"] == "foot"
+            && blockExplodePublished.BlockStatesJson
+                == "{\"occupied\":false,\"part\":\"foot\"}"
+            && !bedrockBlockExplodeEvent.Cancelled
+    );
+    using (eventBus.Subscribe<BlockExplodeEvent>(contract => contract.Cancel()))
+    {
+        var cancelledBlockExplode = new BedrockEvent
+        {
+            Kind = BedrockEventKind.BlockExplode,
+            World = "Overworld",
+            BlockType = "minecraft:bed",
+            BlockStates = "{}",
+        };
+        eventBridge.Emit(cancelledBlockExplode);
+        Check("a cancelled block explode is written back", cancelledBlockExplode.Cancelled);
     }
 
     // A throwing subscriber does not stop the others (the bus contract isolates handlers).
@@ -7109,6 +7701,56 @@ sealed class FakeLeviLaminaDropBridge : ILeviLaminaDropBridge
     public string? LastError() => LastErrorText;
 
     public void Emit(LeviLaminaDropRecord record) => Sink?.Invoke(record);
+}
+
+sealed class FakeLeviLaminaEntityBridge : ILeviLaminaEntityBridge
+{
+    public int AttachResult { get; init; }
+
+    public string? LastErrorText { get; init; }
+
+    public int AttachCount { get; private set; }
+
+    public int DetachCount { get; private set; }
+
+    public Action<LeviLaminaEntityRecord>? Sink { get; private set; }
+
+    public int Attach(Action<LeviLaminaEntityRecord> sink)
+    {
+        AttachCount++;
+        if (AttachResult == 0)
+        {
+            Sink = sink;
+        }
+
+        return AttachResult;
+    }
+
+    public void Detach()
+    {
+        DetachCount++;
+        Sink = null;
+    }
+
+    public string? LastError() => LastErrorText;
+
+    public void Emit(LeviLaminaEntityRecord record) => Sink?.Invoke(record);
+}
+
+sealed class ThrowingEventBus : IEventBus
+{
+    public void Publish<TEvent>(TEvent @event) =>
+        throw new InvalidOperationException("publish failed");
+
+    public IDisposable Subscribe<TEvent>(
+        Action<TEvent> handler,
+        EventPriority priority = EventPriority.Normal
+    ) => new EmptyRegistration();
+
+    private sealed class EmptyRegistration : IDisposable
+    {
+        public void Dispose() { }
+    }
 }
 
 sealed class FakeEndstoneContainerBridge : IEndstoneContainerBridge

@@ -36,6 +36,11 @@ namespace Hosihikari.Extension.Event.Bedrock;
 /// version 5 shim is still accepted; drop and pickup carry no metadata and the slot stays
 /// <c>-1</c>.
 /// </para>
+/// <para>
+/// Version 7 appends the entity unique id after the version 6 record for entity spawn, remove
+/// and explosion kinds (10-13). Older shims keep writing version 6 records for the older kinds;
+/// the new kinds require version 7 and the 496-byte record.
+/// </para>
 /// </remarks>
 internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
 {
@@ -46,13 +51,14 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
     private const string DetachExport = "hosihikari_bedrock_event_detach";
     private const string LastErrorExport = "hosihikari_bedrock_event_last_error";
 
-    private const uint EventVersion = 6;
+    private const uint EventVersion = 7;
     private const uint Version1Size = 96;
     private const uint Version2Size = 280;
     private const uint Version3Size = 304;
     private const uint Version4Size = 392;
     private const uint Version5Size = 448;
     private const uint Version6Size = 488;
+    private const uint Version7Size = 496;
 
     private readonly nint _library;
     private readonly Action<string> _log;
@@ -209,6 +215,12 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                 return;
             }
 
+            var hasEntityId = native->Version >= 7;
+            if (hasEntityId && native->Size < Version7Size)
+            {
+                return;
+            }
+
             var sink = _sink;
             if (sink is null)
             {
@@ -216,6 +228,16 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
             }
 
             var kind = (BedrockEventKind)native->Kind;
+            var isEntityEvent =
+                kind
+                is BedrockEventKind.EntitySpawn
+                    or BedrockEventKind.EntityRemove
+                    or BedrockEventKind.EntityExplode
+                    or BedrockEventKind.BlockExplode;
+            if (isEntityEvent && !hasEntityId)
+            {
+                return;
+            }
             var isChat = kind == BedrockEventKind.Chat;
             var isCommand = kind == BedrockEventKind.PlayerCommand;
             var rewriteCapacity =
@@ -252,6 +274,7 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
             var clickedZ = 0f;
             var isPlayer = false;
             var entityType = string.Empty;
+            var entityId = 0L;
             var damageType = string.Empty;
             var command = string.Empty;
             var replacedX = 0;
@@ -370,6 +393,25 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                         }
 
                         break;
+                    case BedrockEventKind.EntitySpawn:
+                    case BedrockEventKind.EntityRemove:
+                    case BedrockEventKind.EntityExplode:
+                        world = Decode(native->World);
+                        x = native->X;
+                        y = native->Y;
+                        z = native->Z;
+                        entityType = Decode(native->EntityType);
+                        entityId = native->EntityId;
+                        break;
+                    case BedrockEventKind.BlockExplode:
+                        world = Decode(native->World);
+                        x = native->X;
+                        y = native->Y;
+                        z = native->Z;
+                        blockType = Decode(native->BlockType);
+                        blockStates = Decode(native->BlockStates);
+                        entityId = native->EntityId;
+                        break;
                 }
             }
 
@@ -405,6 +447,7 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                 ClickedZ = clickedZ,
                 IsPlayer = isPlayer,
                 EntityType = entityType,
+                EntityId = entityId,
                 DamageType = damageType,
                 KillerEntityId = killerEntityId,
                 KillerEntityType = killerEntityType,
@@ -432,7 +475,10 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                     or BedrockEventKind.PlayerInteract
                     or BedrockEventKind.PlayerCommand
                     or BedrockEventKind.PlayerDropItem
-                    or BedrockEventKind.PlayerPickupItem;
+                    or BedrockEventKind.PlayerPickupItem
+                    or BedrockEventKind.EntitySpawn
+                    or BedrockEventKind.EntityExplode
+                    or BedrockEventKind.BlockExplode;
             if (supportsCancel && decoded.Cancelled)
             {
                 native->Action = (int)BedrockEventAction.Cancel;
@@ -567,4 +613,7 @@ internal struct NativeEvent
     public int ItemSlot;
     public NativeStringView ItemDisplayName;
     public NativeStringView ItemLore;
+
+    // Version 7 addition, in declaration order at the tail of the version 6 record.
+    public long EntityId;
 }

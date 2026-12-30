@@ -1,0 +1,226 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
+namespace Hosihikari.Extension.Event.LeviLamina;
+
+/// <summary>The LeviLamina shim's entity hook exports over the loaded shim library.</summary>
+/// <remarks>
+/// The carrier bootstrap already loads the shim for its binding table; binding the entity exports
+/// here only reopens the same library. The reverse entry decodes the native record (copying every
+/// borrowed string view into managed memory) and hands it to the service sink; every failure is
+/// logged and swallowed so no managed exception crosses into the game.
+/// </remarks>
+internal sealed unsafe class LeviLaminaEntityBridge : ILeviLaminaEntityBridge
+{
+    /// <summary>The shim file name, beside the carrier package.</summary>
+    internal const string ShimFileName = "Hosihikari.Binding.LeviLamina.Shim.dll";
+
+    private const string AttachExport = "hosihikari_levilamina_entity_attach";
+    private const string DetachExport = "hosihikari_levilamina_entity_detach";
+    private const string LastErrorExport = "hosihikari_levilamina_entity_last_error";
+
+    internal const uint RecordVersion = 1;
+    internal const uint RecordSize = 112;
+
+    private readonly nint _library;
+    private readonly Action<string> _log;
+    private readonly delegate* unmanaged[Cdecl]<nint, nint, int> _attach;
+    private readonly delegate* unmanaged[Cdecl]<void> _detach;
+    private readonly delegate* unmanaged[Cdecl]<nint> _lastError;
+
+    private Action<LeviLaminaEntityRecord>? _sink;
+    private GCHandle _handle;
+
+    internal LeviLaminaEntityBridge(string shimPath, Action<string> log)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(shimPath);
+        ArgumentNullException.ThrowIfNull(log);
+        _library = NativeLibrary.Load(shimPath);
+        try
+        {
+            _attach = (delegate* unmanaged[Cdecl]<nint, nint, int>)
+                NativeLibrary.GetExport(_library, AttachExport);
+            _detach = (delegate* unmanaged[Cdecl]<void>)
+                NativeLibrary.GetExport(_library, DetachExport);
+            _lastError = (delegate* unmanaged[Cdecl]<nint>)
+                NativeLibrary.GetExport(_library, LastErrorExport);
+        }
+        catch
+        {
+            NativeLibrary.Free(_library);
+            throw;
+        }
+
+        _log = log;
+    }
+
+    public int Attach(Action<LeviLaminaEntityRecord> sink)
+    {
+        ArgumentNullException.ThrowIfNull(sink);
+        if (_handle.IsAllocated)
+        {
+            throw new InvalidOperationException("The entity bridge is already attached.");
+        }
+
+        _sink = sink;
+        _handle = GCHandle.Alloc(this);
+        var result = _attach(
+            (nint)(delegate* unmanaged[Cdecl]<nint, NativeEntityEvent*, void>)&OnEvent,
+            GCHandle.ToIntPtr(_handle)
+        );
+        if (result != 0)
+        {
+            _sink = null;
+            _handle.Free();
+        }
+
+        return result;
+    }
+
+    public void Detach()
+    {
+        if (!_handle.IsAllocated)
+        {
+            return;
+        }
+
+        // The shim drains in-flight callbacks before returning, so the sink and handle stay
+        // valid until after this call.
+        _detach();
+        _sink = null;
+        _handle.Free();
+    }
+
+    public string? LastError()
+    {
+        var pointer = _lastError();
+        return pointer == 0 ? null : Marshal.PtrToStringUTF8(pointer);
+    }
+
+    /// <summary>The shim next to this assembly, where the carrier package places it.</summary>
+    internal static string DefaultPath
+    {
+        get
+        {
+            var directory = System.IO.Path.GetDirectoryName(
+                typeof(LeviLaminaEntityBridge).Assembly.Location
+            );
+            if (string.IsNullOrEmpty(directory))
+            {
+                throw new InvalidOperationException("The carrier package directory is unknown.");
+            }
+
+            return System.IO.Path.Combine(directory, ShimFileName);
+        }
+    }
+
+    /// <summary>Copies one native entity record out of the shim's layout.</summary>
+    internal static LeviLaminaEntityRecord Decode(NativeEntityEvent native) =>
+        new()
+        {
+            Kind = native.Kind,
+            Actor = native.Actor,
+            X = native.X,
+            Y = native.Y,
+            Z = native.Z,
+            EntityId = native.EntityId,
+            World = Decode(native.World),
+            EntityType = Decode(native.EntityType),
+            BlockType = Decode(native.BlockType),
+            BlockStates = Decode(native.BlockStates),
+        };
+
+    /// <summary>Copies the sink's cancel decision back into the shim's layout.</summary>
+    internal static void WriteDecision(NativeEntityEvent* native, LeviLaminaEntityRecord record) =>
+        native->Cancel = record.Cancel ? 1 : 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnEvent(nint userData, NativeEntityEvent* native)
+    {
+        LeviLaminaEntityBridge? bridge;
+        try
+        {
+            bridge =
+                userData == 0
+                    ? null
+                    : GCHandle.FromIntPtr(userData).Target as LeviLaminaEntityBridge;
+        }
+        catch
+        {
+            return;
+        }
+
+        bridge?.Dispatch(native);
+    }
+
+    private void Dispatch(NativeEntityEvent* native)
+    {
+        if (native == null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (native->Size < RecordSize || native->Version != RecordVersion)
+            {
+                _log(
+                    $"Ignoring a LeviLamina entity event with size {native->Size} and version {native->Version}."
+                );
+                return;
+            }
+
+            var sink = _sink;
+            if (sink == null)
+            {
+                return;
+            }
+
+            var record = Decode(*native);
+            sink(record);
+            WriteDecision(native, record);
+        }
+        catch (Exception exception)
+        {
+            _log($"A LeviLamina entity callback threw: {exception}");
+        }
+    }
+
+    private static string Decode(NativeEntityStringView view)
+    {
+        if (view.Data == 0 || view.Size == 0 || view.Size > int.MaxValue)
+        {
+            return string.Empty;
+        }
+
+        return Marshal.PtrToStringUTF8(view.Data, (int)view.Size) ?? string.Empty;
+    }
+}
+
+/// <summary>One string view in the shim's entity record.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct NativeEntityStringView
+{
+    public nint Data;
+    public nuint Size;
+}
+
+/// <summary>The entity record the LeviLamina shim hands over, mirroring its C layout.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct NativeEntityEvent
+{
+    public uint Size;
+    public uint Version;
+    public int Kind;
+    public int Cancel;
+    public nint Actor;
+    public int X;
+    public int Y;
+    public int Z;
+    public int Reserved;
+    public long EntityId;
+    public NativeEntityStringView World;
+    public NativeEntityStringView EntityType;
+    public NativeEntityStringView BlockType;
+    public NativeEntityStringView BlockStates;
+}

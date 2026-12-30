@@ -15,6 +15,7 @@ using ContractChat = Hosihikari.Extension.Event.PlayerChatEvent;
 using ContractCommand = Hosihikari.Extension.Event.PlayerCommandEvent;
 using ContractDamage = Hosihikari.Extension.Event.EntityDamageEvent;
 using ContractDeath = Hosihikari.Extension.Event.EntityDeathEvent;
+using ContractEntitySpawn = Hosihikari.Extension.Event.EntitySpawnEvent;
 using ContractInteract = Hosihikari.Extension.Event.PlayerInteractEvent;
 using ContractInteractAction = Hosihikari.Extension.Event.PlayerInteractAction;
 using ContractJoin = Hosihikari.Extension.Event.PlayerJoinEvent;
@@ -46,6 +47,7 @@ using InteropPlayerDie = Hosihikari.Binding.LeviLamina.Interop.ll.@event.PlayerD
 using InteropPlacingBlock = Hosihikari.Binding.LeviLamina.Interop.ll.@event.PlayerPlacingBlockEvent;
 using InteropPlayerRespawn = Hosihikari.Binding.LeviLamina.Interop.ll.@event.PlayerRespawnEvent;
 using InteropServerPlayer = Hosihikari.Binding.LeviLamina.Interop.ServerPlayer;
+using InteropSpawningMob = Hosihikari.Binding.LeviLamina.Interop.ll.@event.SpawningMobEvent;
 
 namespace Hosihikari.Extension.Event.LeviLamina;
 
@@ -70,6 +72,14 @@ namespace Hosihikari.Extension.Event.LeviLamina;
 /// written back and cancellation forwarded to the loader's cancellable hook.
 /// <c>PlayerDropItemEvent</c> comes from the shim's native <c>Player::$drop</c> hook when the
 /// shim exports it; a missing export leaves the loader events working and logs a warning.
+/// <c>SpawningMobEvent</c> feeds <c>EntitySpawnEvent</c> for the mob spawn path only and writes
+/// cancellation back to the loader's cancellable event; the type comes from the shim's identifier
+/// helper when it is exported, and the id stays <c>0</c> because the actor does not exist yet,
+/// while the world and position come from the event's block source and spawn position.
+/// <c>EntityRemoveEvent</c>, <c>EntityExplodeEvent</c> and <c>BlockExplodeEvent</c> come from the
+/// shim's native entity hooks when the shim exports them; a missing export leaves the loader
+/// events working and logs a warning. Removal is observation-only; the two explosions write
+/// cancellation back through the hook.
 /// </para>
 /// <para>
 /// Block snapshots on this carrier carry the block type only: the projected <c>Block</c> surface
@@ -92,6 +102,9 @@ public sealed class EventPublisherComponent : ICarrierComponent
     private EventBus? _nativeBus;
     private SharedHandle? _mod;
     private LeviLaminaDropService? _dropService;
+    private LeviLaminaEntityService? _entityService;
+    private LeviLaminaEntityIdentifier? _identifier;
+    private ILogger? _logger;
 
     /// <inheritdoc/>
     public ValueTask StartAsync(ICarrierComponentContext context, CancellationToken token)
@@ -118,6 +131,19 @@ public sealed class EventPublisherComponent : ICarrierComponent
         _mod = mod;
         _bus = context.Events;
         _nativeBus = native;
+        _logger = context.Logger;
+
+        try
+        {
+            _identifier = new LeviLaminaEntityIdentifier(LeviLaminaEntityBridge.DefaultPath);
+        }
+        catch (Exception exception)
+        {
+            context.Logger.LogWarning(
+                exception,
+                "The LeviLamina entity identifier helper could not be loaded; EntitySpawnEvent carries an empty entity type."
+            );
+        }
 
         void Listen(string eventName, Action<InteropEvent> handler) =>
             _listeners.Add(Attach(eventName, scope, mod, handler));
@@ -146,6 +172,8 @@ public sealed class EventPublisherComponent : ICarrierComponent
         Listen(respawnName, OnPlayerRespawn);
         var (hurtName, _) = InteropActorHurt.eventId();
         Listen(hurtName, OnEntityDamage);
+        var (spawningName, _) = InteropSpawningMob.eventId();
+        Listen(spawningName, OnEntitySpawn);
 
         try
         {
@@ -169,6 +197,28 @@ public sealed class EventPublisherComponent : ICarrierComponent
             );
         }
 
+        try
+        {
+            var entityBridge = new LeviLaminaEntityBridge(
+                LeviLaminaEntityBridge.DefaultPath,
+                message => context.Logger.LogWarning("{Message}", message)
+            );
+            var entityService = new LeviLaminaEntityService(
+                entityBridge,
+                context.Events,
+                message => context.Logger.LogWarning("{Message}", message)
+            );
+            entityService.Start();
+            _entityService = entityService;
+        }
+        catch (Exception exception)
+        {
+            context.Logger.LogWarning(
+                exception,
+                "The LeviLamina entity bridge could not be attached; EntityRemoveEvent, EntityExplodeEvent and BlockExplodeEvent are unavailable."
+            );
+        }
+
         EventExtension.MarkAvailable();
         return ValueTask.CompletedTask;
     }
@@ -178,6 +228,10 @@ public sealed class EventPublisherComponent : ICarrierComponent
     {
         _dropService?.Stop();
         _dropService = null;
+        _entityService?.Stop();
+        _entityService = null;
+        _identifier?.Dispose();
+        _identifier = null;
         foreach (var listener in _listeners)
         {
             listener.Dispose();
@@ -190,6 +244,7 @@ public sealed class EventPublisherComponent : ICarrierComponent
         _mod = null;
         _nativeBus = null;
         _bus = null;
+        _logger = null;
         return ValueTask.CompletedTask;
     }
 
@@ -646,6 +701,73 @@ public sealed class EventPublisherComponent : ICarrierComponent
         }
 
         bus.Publish(new ContractRespawn(new LeviLaminaPlayerView(player)));
+    }
+
+    private void OnEntitySpawn(InteropEvent native)
+    {
+        var bus = _bus;
+        if (bus is null || native.TryAsSpawningMobEvent() is not { } spawning)
+        {
+            return;
+        }
+
+        var spawn = spawning.AsSpawnMobEvent();
+        if (spawn is null)
+        {
+            return;
+        }
+
+        var pos = spawn.pos();
+        var x = pos is null ? 0 : (int)Math.Floor(pos.x);
+        var y = pos is null ? 0 : (int)Math.Floor(pos.y);
+        var z = pos is null ? 0 : (int)Math.Floor(pos.z);
+        var entityType = string.Empty;
+        try
+        {
+            if (_identifier is not null && spawn.identifier() is { } identifier && identifier != 0)
+            {
+                entityType = _identifier.Read(identifier);
+            }
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogWarning(
+                exception,
+                "The LeviLamina spawn entity identifier could not be read."
+            );
+        }
+
+        var contract = new ContractEntitySpawn(
+            entityType,
+            0,
+            ReadSpawnWorld(spawning),
+            x,
+            y,
+            z
+        );
+        bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            spawning.AsCancellable_ll__event__SpawnMobEvent_()?.cancel();
+        }
+    }
+
+    private static string ReadSpawnWorld(InteropSpawningMob spawning)
+    {
+        var source = spawning.AsWorldEvent()?.blockSource();
+        if (source?._getDimensionId() is not { } dimension)
+        {
+            return string.Empty;
+        }
+
+        try
+        {
+            return LeviLaminaEventMapping.WorldName(dimension.mValue);
+        }
+        finally
+        {
+            dimension.Dispose();
+        }
     }
 
     private unsafe void OnEntityDamage(InteropEvent native)
