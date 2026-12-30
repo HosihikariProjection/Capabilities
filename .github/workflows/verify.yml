@@ -18,7 +18,7 @@ jobs:
         with:
           repository: HosihikariProjection/BindingIdiomatic
           path: Binding.Idiomatic
-          ref: 31ab53b5e1854fb2411f4aa156e6bfc7ac83933a
+          ref: eee11a749dd7081895a9d523f49380ab4f37928c
 
       - name: ABI contract
         uses: actions/checkout@v4
@@ -39,7 +39,7 @@ jobs:
         with:
           repository: HosihikariProjection/LeviLaminaBinding
           path: Binding.LeviLamina
-          ref: 71bc79d06141e2fcef8dcae1ddb878a6e39ceeae
+          ref: 5a1403fa483da3efc7dd91225332cee5e87d9b88
 
       # The self-hosted line: the singular-named surface with the command director exports.
       - name: Bedrock Interop
@@ -47,7 +47,7 @@ jobs:
         with:
           repository: HosihikariProjection/BedrockBinding
           path: Binding.Bedrock
-          ref: 8f6ce1a861ba25417c208483cbed3b403218bd47
+          ref: 8749ea92f4403982aba8a450a7c8d2837aad6bb7
 
       - name: Plugin Abstractions
         uses: actions/checkout@v4
