@@ -5,9 +5,13 @@ using Hosihikari.Carrier.Endstone;
 using Hosihikari.Extension.Abstractions;
 using Microsoft.Extensions.Logging;
 using ContractBlockBreak = Hosihikari.Extension.Event.BlockBreakEvent;
+using ContractBlockCook = Hosihikari.Extension.Event.BlockCookEvent;
 using ContractBlockExplode = Hosihikari.Extension.Event.BlockExplodeEvent;
 using ContractBlockFace = Hosihikari.Extension.Event.BlockFace;
+using ContractBlockPistonExtend = Hosihikari.Extension.Event.BlockPistonExtendEvent;
+using ContractBlockPistonRetract = Hosihikari.Extension.Event.BlockPistonRetractEvent;
 using ContractBlockPlace = Hosihikari.Extension.Event.BlockPlaceEvent;
+using ContractLeavesDecay = Hosihikari.Extension.Event.LeavesDecayEvent;
 using ContractBlockSnapshot = Hosihikari.Extension.Event.BlockSnapshot;
 using ContractChat = Hosihikari.Extension.Event.PlayerChatEvent;
 using ContractCommand = Hosihikari.Extension.Event.PlayerCommandEvent;
@@ -106,6 +110,14 @@ namespace Hosihikari.Extension.Event.Endstone;
 /// cancellable and write the cancel back to the native event; removal is observation-only,
 /// skips players and shares the <c>ActorRemoveEvent</c> listener with the death fallback.
 /// Explosion block lists are not exposed in this batch.
+/// </para>
+/// <para>
+/// <c>BlockCookEvent</c>, <c>BlockPistonExtendEvent</c>, <c>BlockPistonRetractEvent</c> and
+/// <c>LeavesDecayEvent</c> feed their matching contracts with the block snapshot (world,
+/// coordinates, type, states and JSON), the cook source/result item snapshots and the piston
+/// direction; all four are cancellable and write the cancel back to the native event.
+/// <c>BlockCookEvent</c> fires only for campfires. LeviLamina and Bedrock do not publish these
+/// four contracts yet.
 /// </para>
 /// <para>
 /// <c>ActorKnockbackEvent</c> feeds <c>EntityKnockbackEvent</c> (living mobs, with the source
@@ -310,6 +322,28 @@ public sealed class EventPublisherComponent : ICarrierComponent
             );
             _subscriptions.Add(
                 EventBus.Register(plugin, "BlockExplodeEvent", OnBlockExplode, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "BlockCookEvent", OnBlockCook, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(
+                    plugin,
+                    "BlockPistonExtendEvent",
+                    OnBlockPistonExtend,
+                    scope: scope
+                )
+            );
+            _subscriptions.Add(
+                EventBus.Register(
+                    plugin,
+                    "BlockPistonRetractEvent",
+                    OnBlockPistonRetract,
+                    scope: scope
+                )
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "LeavesDecayEvent", OnLeavesDecay, scope: scope)
             );
             _subscriptions.Add(
                 EventBus.Register(plugin, "ActorKnockbackEvent", OnActorKnockback, scope: scope)
@@ -1865,6 +1899,112 @@ public sealed class EventPublisherComponent : ICarrierComponent
         if (contract.IsCancelled)
         {
             explode.Cancel();
+        }
+    }
+
+    private void OnBlockCook(NativeEvent native)
+    {
+        if (native.AsBlockCook() is not { Block: { } block } cook)
+        {
+            return;
+        }
+
+        using var data = block.Data;
+        var source = cook.Source;
+        var result = cook.Result;
+        var sourceItemType = source?.TypeId ?? string.Empty;
+        var sourceAmount = source?.Amount ?? 0;
+        source?.Dispose();
+        var resultItemType = result?.TypeId ?? string.Empty;
+        var resultAmount = result?.Amount ?? 0;
+        result?.Dispose();
+        var contract = new ContractBlockCook(
+            block.Dimension?.getName() ?? string.Empty,
+            block.X,
+            block.Y,
+            block.Z,
+            block.Type,
+            data?.BlockStates,
+            sourceItemType,
+            sourceAmount,
+            resultItemType,
+            resultAmount
+        );
+        _bus?.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            cook.Cancel();
+        }
+    }
+
+    private void OnBlockPistonExtend(NativeEvent native)
+    {
+        if (native.AsBlockPistonExtend() is not { Block: { } block } piston)
+        {
+            return;
+        }
+
+        using var data = block.Data;
+        var contract = new ContractBlockPistonExtend(
+            block.Dimension?.getName() ?? string.Empty,
+            block.X,
+            block.Y,
+            block.Z,
+            block.Type,
+            MapFace(piston.Direction),
+            data?.BlockStates
+        );
+        _bus?.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            piston.Cancel();
+        }
+    }
+
+    private void OnBlockPistonRetract(NativeEvent native)
+    {
+        if (native.AsBlockPistonRetract() is not { Block: { } block } piston)
+        {
+            return;
+        }
+
+        using var data = block.Data;
+        var contract = new ContractBlockPistonRetract(
+            block.Dimension?.getName() ?? string.Empty,
+            block.X,
+            block.Y,
+            block.Z,
+            block.Type,
+            MapFace(piston.Direction),
+            data?.BlockStates
+        );
+        _bus?.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            piston.Cancel();
+        }
+    }
+
+    private void OnLeavesDecay(NativeEvent native)
+    {
+        if (native.AsLeavesDecay() is not { Block: { } block } decay)
+        {
+            return;
+        }
+
+        using var data = block.Data;
+        var contract = new ContractLeavesDecay(
+            block.Dimension?.getName() ?? string.Empty,
+            block.X,
+            block.Y,
+            block.Z,
+            block.Type,
+            data?.BlockStates
+        );
+        _bus?.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            decay.Cancel();
         }
     }
 
