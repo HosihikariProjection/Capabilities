@@ -1,9 +1,12 @@
+using System.Numerics;
 using System.Text.Json;
 using Hosihikari.Extension.Abstractions;
 using ContractBlockExplode = Hosihikari.Extension.Event.BlockExplodeEvent;
 using ContractEntityExplode = Hosihikari.Extension.Event.EntityExplodeEvent;
+using ContractEntityKnockback = Hosihikari.Extension.Event.EntityKnockbackEvent;
 using ContractEntityRemove = Hosihikari.Extension.Event.EntityRemoveEvent;
 using ContractEntitySpawn = Hosihikari.Extension.Event.EntitySpawnEvent;
+using ContractEntityTeleport = Hosihikari.Extension.Event.EntityTeleportEvent;
 
 namespace Hosihikari.Extension.Event.LeviLamina;
 
@@ -12,9 +15,11 @@ namespace Hosihikari.Extension.Event.LeviLamina;
 /// The shim calls back before the hooked removal or explosion entry point with borrowed actor,
 /// string and position data. The service maps each record kind onto its contract, publishes it,
 /// and writes a handler's cancel decision back so the shim skips the native action where
-/// supported; removal is observation-only and ignores the flag. Unknown kinds are logged and
-/// ignored. Every failure is logged and swallowed with the cancel decision reset to allow, so no
-/// exception crosses the native boundary.
+/// supported; removal is observation-only and ignores the flag. Knockback records publish
+/// <c>EntityKnockbackEvent</c> with their source and vector snapshot; teleport records publish
+/// <c>EntityTeleportEvent</c> and a replacement destination is written back for the shim to
+/// apply. Unknown kinds are logged and ignored. Every failure is logged and swallowed with the
+/// cancel decision reset to allow, so no exception crosses the native boundary.
 /// </remarks>
 internal sealed class LeviLaminaEntityService
 {
@@ -112,6 +117,12 @@ internal sealed class LeviLaminaEntityService
                 case LeviLaminaEntityKind.BlockExplode:
                     PublishBlockExplode(record);
                     break;
+                case LeviLaminaEntityKind.EntityKnockback:
+                    PublishKnockback(record);
+                    break;
+                case LeviLaminaEntityKind.EntityTeleport:
+                    PublishTeleport(record);
+                    break;
                 default:
                     _log($"An unknown LeviLamina entity event kind was received: {record.Kind}.");
                     break;
@@ -181,6 +192,66 @@ internal sealed class LeviLaminaEntityService
             ReadBlockStates(record.BlockStates)
         );
         _bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            record.Cancel = true;
+        }
+    }
+
+    private void PublishKnockback(LeviLaminaEntityRecord record)
+    {
+        var contract = new ContractEntityKnockback(
+            record.EntityType,
+            record.EntityId,
+            record.World,
+            record.X,
+            record.Y,
+            record.Z,
+            record.SourceEntityType,
+            record.SourceEntityId,
+            new Vector3(record.KnockbackX, record.KnockbackY, record.KnockbackZ)
+        );
+        _bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            record.Cancel = true;
+        }
+    }
+
+    private void PublishTeleport(LeviLaminaEntityRecord record)
+    {
+        var from = new PlayerLocation(
+            record.World,
+            record.FromX,
+            record.FromY,
+            record.FromZ,
+            record.FromYaw,
+            record.FromPitch
+        );
+        var to = new PlayerLocation(
+            record.World,
+            record.ToX,
+            record.ToY,
+            record.ToZ,
+            record.ToYaw,
+            record.ToPitch
+        );
+        var contract = new ContractEntityTeleport(
+            record.EntityType,
+            record.EntityId,
+            from,
+            to
+        );
+        _bus.Publish(contract);
+        if (!ReferenceEquals(contract.To, to))
+        {
+            record.ToX = contract.To.X;
+            record.ToY = contract.To.Y;
+            record.ToZ = contract.To.Z;
+            record.ToYaw = contract.To.Yaw;
+            record.ToPitch = contract.To.Pitch;
+        }
+
         if (contract.IsCancelled)
         {
             record.Cancel = true;

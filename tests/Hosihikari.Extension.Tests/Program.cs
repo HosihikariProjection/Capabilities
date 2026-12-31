@@ -2216,6 +2216,89 @@ Check(
     Throws<ArgumentNullException>(() => new BlockExplodeEvent("w", 0, 0, 0, null!))
 );
 
+var knockbackEvent = new EntityKnockbackEvent(
+    "minecraft:zombie",
+    12,
+    "minecraft:overworld",
+    1,
+    64,
+    2,
+    "minecraft:player",
+    7,
+    new Vector3(0.5f, 0.4f, -0.3f)
+);
+Check(
+    "knockback keeps its entity, source and vector fields",
+    knockbackEvent is
+    {
+        EntityType: "minecraft:zombie",
+        EntityId: 12,
+        World: "minecraft:overworld",
+        X: 1,
+        Y: 64,
+        Z: 2,
+        SourceEntityType: "minecraft:player",
+        SourceEntityId: 7
+    }
+        && knockbackEvent.Knockback == new Vector3(0.5f, 0.4f, -0.3f)
+);
+Check("knockback starts uncancelled", !knockbackEvent.IsCancelled);
+knockbackEvent.Cancel();
+Check("knockback cancels", knockbackEvent.IsCancelled);
+var fallbackKnockback = new EntityKnockbackEvent("t", 0, "w", 0, 0, 0, null!);
+Check(
+    "knockback allows empty source fields and defaults the vector",
+    fallbackKnockback is { SourceEntityType: "", SourceEntityId: 0 }
+        && fallbackKnockback.Knockback == Vector3.Zero
+);
+Check(
+    "knockback rejects a null entity type",
+    Throws<ArgumentNullException>(() => new EntityKnockbackEvent(null!, 0, "w", 0, 0, 0))
+);
+Check(
+    "knockback rejects a null world",
+    Throws<ArgumentNullException>(() => new EntityKnockbackEvent("t", 0, null!, 0, 0, 0))
+);
+
+var actorFrom = new PlayerLocation("minecraft:overworld", 1.5f, 64.0f, 2.5f, 90.0f, 10.0f);
+var actorTo = new PlayerLocation("minecraft:overworld", 20.0f, 65.0f, -4.0f, 180.0f, 0.0f);
+var actorTeleportEvent = new EntityTeleportEvent("minecraft:cow", 33, actorFrom, actorTo);
+Check(
+    "actor teleport keeps its entity and locations",
+    actorTeleportEvent is { EntityType: "minecraft:cow", EntityId: 33 }
+        && ReferenceEquals(actorTeleportEvent.From, actorFrom)
+        && ReferenceEquals(actorTeleportEvent.To, actorTo)
+);
+Check("actor teleport starts uncancelled", !actorTeleportEvent.IsCancelled);
+actorTeleportEvent.Cancel();
+Check("actor teleport cancels", actorTeleportEvent.IsCancelled);
+var actorReplacementTo = new PlayerLocation("minecraft:nether", 7.0f, 70.0f, 8.0f);
+actorTeleportEvent.To = actorReplacementTo;
+Check(
+    "actor teleport accepts a replacement destination",
+    ReferenceEquals(actorTeleportEvent.To, actorReplacementTo)
+);
+Check(
+    "actor teleport rejects a null From replacement",
+    Throws<ArgumentNullException>(() => actorTeleportEvent.From = null!)
+);
+Check(
+    "actor teleport rejects a null To replacement",
+    Throws<ArgumentNullException>(() => actorTeleportEvent.To = null!)
+);
+Check(
+    "actor teleport rejects a null entity type",
+    Throws<ArgumentNullException>(() => new EntityTeleportEvent(null!, 0, actorFrom, actorTo))
+);
+Check(
+    "actor teleport rejects a null From",
+    Throws<ArgumentNullException>(() => new EntityTeleportEvent("t", 0, null!, actorTo))
+);
+Check(
+    "actor teleport rejects a null To",
+    Throws<ArgumentNullException>(() => new EntityTeleportEvent("t", 0, actorFrom, null!))
+);
+
 // Player interaction: block clicks carry the block snapshot, air clicks carry no block; both cancel.
 var interactStates = new Dictionary<string, object> { ["stone_type"] = "stone" };
 var interactEvent = new PlayerInteractEvent(
@@ -2537,8 +2620,8 @@ Check(
 
 // LeviLamina entity hooks: record layout, decision write-back and service mapping.
 Check(
-    "the LeviLamina entity record is 112 bytes",
-    Marshal.SizeOf<NativeEntityEvent>() == 112
+    "the LeviLamina entity record is 192 bytes",
+    Marshal.SizeOf<NativeEntityEvent>() == 192
         && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.Size)) == 0
         && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.Version)) == 4
         && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.Kind)) == 8
@@ -2553,6 +2636,24 @@ Check(
         && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.EntityType)) == 64
         && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.BlockType)) == 80
         && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.BlockStates)) == 96
+);
+Check(
+    "the LeviLamina entity v2 fields start at offset 112",
+    Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.SourceEntityId)) == 112
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.SourceEntityType)) == 120
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.KnockbackX)) == 136
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.KnockbackY)) == 140
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.KnockbackZ)) == 144
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.FromX)) == 148
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.FromY)) == 152
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.FromZ)) == 156
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.FromYaw)) == 160
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.FromPitch)) == 164
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.ToX)) == 168
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.ToY)) == 172
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.ToZ)) == 176
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.ToYaw)) == 180
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.ToPitch)) == 184
 );
 unsafe
 {
@@ -2621,6 +2722,86 @@ unsafe
         Check(
             "a LeviLamina entity decision writes cancel back",
             entityPointerOut[0].Cancel == 1 && entityPointerOut[0].Actor == 0x7100
+        );
+    }
+
+    var sourceText = Encoding.UTF8.GetBytes("minecraft:player");
+    fixed (byte* sourcePointer = sourceText)
+    {
+        var nativeAction = new NativeEntityEvent
+        {
+            Size = 192,
+            Version = 2,
+            Kind = (int)LeviLaminaEntityKind.EntityTeleport,
+            Actor = 0x7200,
+            X = 1,
+            Y = 64,
+            Z = 2,
+            EntityId = 91,
+            World = new NativeEntityStringView(),
+            EntityType = new NativeEntityStringView(),
+            SourceEntityId = 17,
+            SourceEntityType = new NativeEntityStringView
+            {
+                Data = (nint)sourcePointer,
+                Size = (nuint)sourceText.Length,
+            },
+            KnockbackX = 0.5f,
+            KnockbackY = 0.25f,
+            KnockbackZ = -0.75f,
+            FromX = 1.5f,
+            FromY = 64.0f,
+            FromZ = 2.5f,
+            FromYaw = 90.0f,
+            FromPitch = 10.0f,
+            ToX = 20.0f,
+            ToY = 65.0f,
+            ToZ = -4.0f,
+            ToYaw = 180.0f,
+            ToPitch = 5.0f,
+        };
+        var decodedAction = LeviLaminaEntityBridge.Decode(nativeAction);
+        Check(
+            "the LeviLamina entity v2 record decodes source, knockback and locations",
+            decodedAction is
+            {
+                Kind: (int)LeviLaminaEntityKind.EntityTeleport,
+                EntityId: 91,
+                SourceEntityId: 17,
+                SourceEntityType: "minecraft:player",
+                KnockbackX: 0.5f,
+                KnockbackY: 0.25f,
+                KnockbackZ: -0.75f,
+                FromX: 1.5f,
+                FromY: 64.0f,
+                FromZ: 2.5f,
+                FromYaw: 90.0f,
+                FromPitch: 10.0f,
+                ToX: 20.0f,
+                ToY: 65.0f,
+                ToZ: -4.0f,
+                ToYaw: 180.0f,
+                ToPitch: 5.0f,
+            }
+        );
+        decodedAction.ToX = 7.0f;
+        decodedAction.ToY = 70.0f;
+        decodedAction.ToZ = 8.0f;
+        decodedAction.ToYaw = 45.0f;
+        decodedAction.ToPitch = 15.0f;
+        decodedAction.Cancel = true;
+        var actionOut = stackalloc NativeEntityEvent[1];
+        actionOut[0] = nativeAction;
+        LeviLaminaEntityBridge.WriteDecision(actionOut, decodedAction);
+        Check(
+            "a LeviLamina v2 decision writes cancel and destination back",
+            actionOut[0].Cancel == 1
+                && actionOut[0].ToX == 7.0f
+                && actionOut[0].ToY == 70.0f
+                && actionOut[0].ToZ == 8.0f
+                && actionOut[0].ToYaw == 45.0f
+                && actionOut[0].ToPitch == 15.0f
+                && actionOut[0].SourceEntityId == 17
         );
     }
 }
@@ -2785,6 +2966,128 @@ Check(
         Z: 3,
     }
 );
+var llKnockbackRecord = new LeviLaminaEntityRecord
+{
+    Kind = (int)LeviLaminaEntityKind.EntityKnockback,
+    EntityType = "minecraft:zombie",
+    EntityId = 66,
+    World = "Overworld",
+    X = 1,
+    Y = 64,
+    Z = 2,
+    SourceEntityType = "minecraft:player",
+    SourceEntityId = 77,
+    KnockbackX = 0.5f,
+    KnockbackY = 0.4f,
+    KnockbackZ = -0.3f,
+};
+llEntityBridge.Emit(llKnockbackRecord);
+var llKnockbackEvent = llEntityBus.Published.OfType<EntityKnockbackEvent>().Last();
+Check(
+    "a LeviLamina knockback publishes the source and vector",
+    llKnockbackEvent is
+    {
+        EntityType: "minecraft:zombie",
+        EntityId: 66,
+        World: "Overworld",
+        X: 1,
+        Y: 64,
+        Z: 2,
+        SourceEntityType: "minecraft:player",
+        SourceEntityId: 77,
+    }
+        && llKnockbackEvent.Knockback == new Vector3(0.5f, 0.4f, -0.3f)
+        && !llKnockbackRecord.Cancel
+);
+using (llEntityBus.Subscribe<EntityKnockbackEvent>(contract => contract.Cancel()))
+{
+    var cancelledKnockback = new LeviLaminaEntityRecord
+    {
+        Kind = (int)LeviLaminaEntityKind.EntityKnockback,
+        EntityType = "minecraft:zombie",
+    };
+    llEntityBridge.Emit(cancelledKnockback);
+    Check("a cancelled LeviLamina knockback writes cancel back", cancelledKnockback.Cancel);
+}
+var llTeleportRecord = new LeviLaminaEntityRecord
+{
+    Kind = (int)LeviLaminaEntityKind.EntityTeleport,
+    EntityType = "minecraft:cow",
+    EntityId = 67,
+    World = "Overworld",
+    FromX = 1.5f,
+    FromY = 64.0f,
+    FromZ = 2.5f,
+    FromYaw = 90.0f,
+    FromPitch = 10.0f,
+    ToX = 20.0f,
+    ToY = 65.0f,
+    ToZ = -4.0f,
+    ToYaw = 180.0f,
+    ToPitch = 0.0f,
+};
+llEntityBridge.Emit(llTeleportRecord);
+var llTeleportEvent = llEntityBus.Published.OfType<EntityTeleportEvent>().Last();
+Check(
+    "a LeviLamina teleport publishes its entity and locations",
+    llTeleportEvent is { EntityType: "minecraft:cow", EntityId: 67 }
+        && llTeleportEvent.From is
+        {
+            World: "Overworld",
+            X: 1.5f,
+            Y: 64.0f,
+            Z: 2.5f,
+            Yaw: 90.0f,
+            Pitch: 10.0f,
+        }
+        && llTeleportEvent.To is
+        {
+            World: "Overworld",
+            X: 20.0f,
+            Y: 65.0f,
+            Z: -4.0f,
+            Yaw: 180.0f,
+            Pitch: 0.0f,
+        }
+        && !llTeleportRecord.Cancel
+);
+using (
+    llEntityBus.Subscribe<EntityTeleportEvent>(contract =>
+        contract.To = new PlayerLocation("Nether", 7.0f, 70.0f, 8.0f, 45.0f, 15.0f)
+    )
+)
+{
+    var rewrittenTeleport = new LeviLaminaEntityRecord
+    {
+        Kind = (int)LeviLaminaEntityKind.EntityTeleport,
+        EntityType = "minecraft:cow",
+        EntityId = 68,
+        World = "Overworld",
+        ToX = 20.0f,
+        ToY = 65.0f,
+        ToZ = -4.0f,
+    };
+    llEntityBridge.Emit(rewrittenTeleport);
+    Check(
+        "a replaced LeviLamina teleport destination is written back",
+        rewrittenTeleport.ToX == 7.0f
+            && rewrittenTeleport.ToY == 70.0f
+            && rewrittenTeleport.ToZ == 8.0f
+            && rewrittenTeleport.ToYaw == 45.0f
+            && rewrittenTeleport.ToPitch == 15.0f
+            && !rewrittenTeleport.Cancel
+    );
+}
+using (llEntityBus.Subscribe<EntityTeleportEvent>(contract => contract.Cancel()))
+{
+    var cancelledTeleport = new LeviLaminaEntityRecord
+    {
+        Kind = (int)LeviLaminaEntityKind.EntityTeleport,
+        EntityType = "minecraft:cow",
+    };
+    llEntityBridge.Emit(cancelledTeleport);
+    Check("a cancelled LeviLamina teleport writes cancel back", cancelledTeleport.Cancel);
+}
 using (llEntityBus.Subscribe<EntitySpawnEvent>(contract => contract.Cancel()))
 {
     var llCancelledSpawn = new LeviLaminaEntityRecord
@@ -4153,7 +4456,7 @@ Check(
     }
 
     // Version 5 record layout and payload helpers.
-    Check("the Bedrock event record is 496 bytes", Marshal.SizeOf<NativeEvent>() == 496);
+    Check("the Bedrock event record is 576 bytes", Marshal.SizeOf<NativeEvent>() == 576);
     Check(
         "the Bedrock event v2 fields start at offset 96",
         Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.Killer)).ToInt32() == 96
@@ -4209,6 +4512,25 @@ Check(
     Check(
         "the Bedrock event v7 entity id sits at offset 488",
         Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.EntityId)).ToInt32() == 488
+    );
+    Check(
+        "the Bedrock event v8 fields start at offset 496",
+        Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.SourceEntityId)).ToInt32() == 496
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.SourceEntityType)).ToInt32()
+                == 504
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.KnockbackX)).ToInt32() == 520
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.KnockbackY)).ToInt32() == 524
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.KnockbackZ)).ToInt32() == 528
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.FromX)).ToInt32() == 532
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.FromY)).ToInt32() == 536
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.FromZ)).ToInt32() == 540
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.FromYaw)).ToInt32() == 544
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.FromPitch)).ToInt32() == 548
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.ToX)).ToInt32() == 552
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.ToY)).ToInt32() == 556
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.ToZ)).ToInt32() == 560
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.ToYaw)).ToInt32() == 564
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.ToPitch)).ToInt32() == 568
     );
     Check(
         "Bedrock block states parse bool/string/int values",
@@ -5049,6 +5371,132 @@ Check(
         };
         eventBridge.Emit(cancelledBlockExplode);
         Check("a cancelled block explode is written back", cancelledBlockExplode.Cancelled);
+    }
+
+    // Entity knockback and teleport events: source/vector and location fields, cancel and rewrite.
+    var bedrockKnockbackEvent = new BedrockEvent
+    {
+        Kind = BedrockEventKind.EntityKnockback,
+        EntityType = "minecraft:zombie",
+        EntityId = 71,
+        World = "Overworld",
+        X = 4,
+        Y = 65,
+        Z = -3,
+        SourceEntityType = "minecraft:player",
+        SourceEntityId = 18,
+        KnockbackX = 0.5f,
+        KnockbackY = 0.4f,
+        KnockbackZ = -0.3f,
+    };
+    eventBridge.Emit(bedrockKnockbackEvent);
+    var bedrockKnockbackPublished = eventBus.Published.OfType<EntityKnockbackEvent>().Last();
+    Check(
+        "an entity knockback publishes the source and vector",
+        bedrockKnockbackPublished is
+        {
+            EntityType: "minecraft:zombie",
+            EntityId: 71,
+            World: "Overworld",
+            X: 4,
+            Y: 65,
+            Z: -3,
+            SourceEntityType: "minecraft:player",
+            SourceEntityId: 18,
+        }
+            && bedrockKnockbackPublished.Knockback == new Vector3(0.5f, 0.4f, -0.3f)
+            && !bedrockKnockbackEvent.Cancelled
+    );
+    using (eventBus.Subscribe<EntityKnockbackEvent>(contract => contract.Cancel()))
+    {
+        var cancelledKnockback = new BedrockEvent
+        {
+            Kind = BedrockEventKind.EntityKnockback,
+            EntityType = "minecraft:zombie",
+            World = "Overworld",
+        };
+        eventBridge.Emit(cancelledKnockback);
+        Check("a cancelled entity knockback is written back", cancelledKnockback.Cancelled);
+    }
+    var bedrockTeleportEvent = new BedrockEvent
+    {
+        Kind = BedrockEventKind.EntityTeleport,
+        EntityType = "minecraft:cow",
+        EntityId = 72,
+        World = "Overworld",
+        FromX = 1.5f,
+        FromY = 64.0f,
+        FromZ = 2.5f,
+        FromYaw = 90.0f,
+        FromPitch = 10.0f,
+        ToX = 20.0f,
+        ToY = 65.0f,
+        ToZ = -4.0f,
+        ToYaw = 180.0f,
+        ToPitch = 0.0f,
+    };
+    eventBridge.Emit(bedrockTeleportEvent);
+    var bedrockTeleportPublished = eventBus.Published.OfType<EntityTeleportEvent>().Last();
+    Check(
+        "an entity teleport publishes its entity and locations",
+        bedrockTeleportPublished is { EntityType: "minecraft:cow", EntityId: 72 }
+            && bedrockTeleportPublished.From is
+            {
+                World: "Overworld",
+                X: 1.5f,
+                Y: 64.0f,
+                Z: 2.5f,
+                Yaw: 90.0f,
+                Pitch: 10.0f,
+            }
+            && bedrockTeleportPublished.To is
+            {
+                World: "Overworld",
+                X: 20.0f,
+                Y: 65.0f,
+                Z: -4.0f,
+                Yaw: 180.0f,
+                Pitch: 0.0f,
+            }
+            && !bedrockTeleportEvent.Cancelled
+    );
+    using (
+        eventBus.Subscribe<EntityTeleportEvent>(contract =>
+            contract.To = new PlayerLocation("Nether", 7.0f, 70.0f, 8.0f, 45.0f, 15.0f)
+        )
+    )
+    {
+        var rewrittenTeleport = new BedrockEvent
+        {
+            Kind = BedrockEventKind.EntityTeleport,
+            EntityType = "minecraft:cow",
+            EntityId = 73,
+            World = "Overworld",
+            ToX = 20.0f,
+            ToY = 65.0f,
+            ToZ = -4.0f,
+        };
+        eventBridge.Emit(rewrittenTeleport);
+        Check(
+            "a replaced entity teleport destination is written back",
+            rewrittenTeleport.ToX == 7.0f
+                && rewrittenTeleport.ToY == 70.0f
+                && rewrittenTeleport.ToZ == 8.0f
+                && rewrittenTeleport.ToYaw == 45.0f
+                && rewrittenTeleport.ToPitch == 15.0f
+                && !rewrittenTeleport.Cancelled
+        );
+    }
+    using (eventBus.Subscribe<EntityTeleportEvent>(contract => contract.Cancel()))
+    {
+        var cancelledTeleport = new BedrockEvent
+        {
+            Kind = BedrockEventKind.EntityTeleport,
+            EntityType = "minecraft:cow",
+            World = "Overworld",
+        };
+        eventBridge.Emit(cancelledTeleport);
+        Check("a cancelled entity teleport is written back", cancelledTeleport.Cancelled);
     }
 
     // A throwing subscriber does not stop the others (the bus contract isolates handlers).

@@ -41,6 +41,11 @@ namespace Hosihikari.Extension.Event.Bedrock;
 /// and explosion kinds (10-13). Older shims keep writing version 6 records for the older kinds;
 /// the new kinds require version 7 and the 496-byte record.
 /// </para>
+/// <para>
+/// Version 8 appends the knockback source/vector and teleport from/to fields after the version 7
+/// record for knockback and teleport kinds (14-15). Older shims keep writing their earlier
+/// versions for the older kinds; the new kinds require version 8 and the 576-byte record.
+/// </para>
 /// </remarks>
 internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
 {
@@ -51,7 +56,7 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
     private const string DetachExport = "hosihikari_bedrock_event_detach";
     private const string LastErrorExport = "hosihikari_bedrock_event_last_error";
 
-    private const uint EventVersion = 7;
+    private const uint EventVersion = 8;
     private const uint Version1Size = 96;
     private const uint Version2Size = 280;
     private const uint Version3Size = 304;
@@ -59,6 +64,7 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
     private const uint Version5Size = 448;
     private const uint Version6Size = 488;
     private const uint Version7Size = 496;
+    private const uint Version8Size = 576;
 
     private readonly nint _library;
     private readonly Action<string> _log;
@@ -221,6 +227,12 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                 return;
             }
 
+            var hasActionTail = native->Version >= 8;
+            if (hasActionTail && native->Size < Version8Size)
+            {
+                return;
+            }
+
             var sink = _sink;
             if (sink is null)
             {
@@ -235,6 +247,13 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                     or BedrockEventKind.EntityExplode
                     or BedrockEventKind.BlockExplode;
             if (isEntityEvent && !hasEntityId)
+            {
+                return;
+            }
+
+            var isActionEvent =
+                kind is BedrockEventKind.EntityKnockback or BedrockEventKind.EntityTeleport;
+            if (isActionEvent && !hasActionTail)
             {
                 return;
             }
@@ -291,6 +310,21 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
             var killerEntityType = string.Empty;
             var deathMessage = string.Empty;
             var deathMessageParameters = string.Empty;
+            var sourceEntityId = 0L;
+            var sourceEntityType = string.Empty;
+            var knockbackX = 0f;
+            var knockbackY = 0f;
+            var knockbackZ = 0f;
+            var fromX = 0f;
+            var fromY = 0f;
+            var fromZ = 0f;
+            var fromYaw = 0f;
+            var fromPitch = 0f;
+            var toX = 0f;
+            var toY = 0f;
+            var toZ = 0f;
+            var toYaw = 0f;
+            var toPitch = 0f;
             if (hasAppended)
             {
                 switch (kind)
@@ -412,6 +446,37 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                         blockStates = Decode(native->BlockStates);
                         entityId = native->EntityId;
                         break;
+                    case BedrockEventKind.EntityKnockback:
+                        world = Decode(native->World);
+                        x = native->X;
+                        y = native->Y;
+                        z = native->Z;
+                        entityType = Decode(native->EntityType);
+                        entityId = native->EntityId;
+                        sourceEntityId = native->SourceEntityId;
+                        sourceEntityType = Decode(native->SourceEntityType);
+                        knockbackX = native->KnockbackX;
+                        knockbackY = native->KnockbackY;
+                        knockbackZ = native->KnockbackZ;
+                        break;
+                    case BedrockEventKind.EntityTeleport:
+                        world = Decode(native->World);
+                        x = native->X;
+                        y = native->Y;
+                        z = native->Z;
+                        entityType = Decode(native->EntityType);
+                        entityId = native->EntityId;
+                        fromX = native->FromX;
+                        fromY = native->FromY;
+                        fromZ = native->FromZ;
+                        fromYaw = native->FromYaw;
+                        fromPitch = native->FromPitch;
+                        toX = native->ToX;
+                        toY = native->ToY;
+                        toZ = native->ToZ;
+                        toYaw = native->ToYaw;
+                        toPitch = native->ToPitch;
+                        break;
                 }
             }
 
@@ -448,6 +513,21 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                 IsPlayer = isPlayer,
                 EntityType = entityType,
                 EntityId = entityId,
+                SourceEntityId = sourceEntityId,
+                SourceEntityType = sourceEntityType,
+                KnockbackX = knockbackX,
+                KnockbackY = knockbackY,
+                KnockbackZ = knockbackZ,
+                FromX = fromX,
+                FromY = fromY,
+                FromZ = fromZ,
+                FromYaw = fromYaw,
+                FromPitch = fromPitch,
+                ToX = toX,
+                ToY = toY,
+                ToZ = toZ,
+                ToYaw = toYaw,
+                ToPitch = toPitch,
                 DamageType = damageType,
                 KillerEntityId = killerEntityId,
                 KillerEntityType = killerEntityType,
@@ -478,7 +558,18 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                     or BedrockEventKind.PlayerPickupItem
                     or BedrockEventKind.EntitySpawn
                     or BedrockEventKind.EntityExplode
-                    or BedrockEventKind.BlockExplode;
+                    or BedrockEventKind.BlockExplode
+                    or BedrockEventKind.EntityKnockback
+                    or BedrockEventKind.EntityTeleport;
+            if (kind == BedrockEventKind.EntityTeleport)
+            {
+                native->ToX = decoded.ToX;
+                native->ToY = decoded.ToY;
+                native->ToZ = decoded.ToZ;
+                native->ToYaw = decoded.ToYaw;
+                native->ToPitch = decoded.ToPitch;
+            }
+
             if (supportsCancel && decoded.Cancelled)
             {
                 native->Action = (int)BedrockEventAction.Cancel;
@@ -616,4 +707,21 @@ internal struct NativeEvent
 
     // Version 7 addition, in declaration order at the tail of the version 6 record.
     public long EntityId;
+
+    // Version 8 additions, in declaration order at the tail of the version 7 record.
+    public long SourceEntityId;
+    public NativeStringView SourceEntityType;
+    public float KnockbackX;
+    public float KnockbackY;
+    public float KnockbackZ;
+    public float FromX;
+    public float FromY;
+    public float FromZ;
+    public float FromYaw;
+    public float FromPitch;
+    public float ToX;
+    public float ToY;
+    public float ToZ;
+    public float ToYaw;
+    public float ToPitch;
 }

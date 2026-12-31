@@ -18,8 +18,10 @@ using ContractDeath = Hosihikari.Extension.Event.EntityDeathEvent;
 using ContractDropItem = Hosihikari.Extension.Event.PlayerDropItemEvent;
 using ContractEntityContainer = Hosihikari.Extension.Event.EntityContainerTransactionEvent;
 using ContractEntityExplode = Hosihikari.Extension.Event.EntityExplodeEvent;
+using ContractEntityKnockback = Hosihikari.Extension.Event.EntityKnockbackEvent;
 using ContractEntityRemove = Hosihikari.Extension.Event.EntityRemoveEvent;
 using ContractEntitySpawn = Hosihikari.Extension.Event.EntitySpawnEvent;
+using ContractEntityTeleport = Hosihikari.Extension.Event.EntityTeleportEvent;
 using ContractEquipmentSnapshot = Hosihikari.Extension.Event.EntityEquipmentSnapshot;
 using ContractGameMode = Hosihikari.Extension.Event.GameMode;
 using ContractGameModeChange = Hosihikari.Extension.Event.PlayerGameModeChangeEvent;
@@ -104,6 +106,12 @@ namespace Hosihikari.Extension.Event.Endstone;
 /// cancellable and write the cancel back to the native event; removal is observation-only,
 /// skips players and shares the <c>ActorRemoveEvent</c> listener with the death fallback.
 /// Explosion block lists are not exposed in this batch.
+/// </para>
+/// <para>
+/// <c>ActorKnockbackEvent</c> feeds <c>EntityKnockbackEvent</c> (living mobs, with the source
+/// actor and a read-only knockback vector snapshot) and <c>ActorTeleportEvent</c> feeds
+/// <c>EntityTeleportEvent</c> (non-player actors, with writable from/to locations); cancelling
+/// writes back to the native event, and replacement locations are written back in place.
 /// </para>
 /// <para>
 /// <c>PlayerKickEvent</c>, <c>PlayerLoginEvent</c>, <c>PlayerMoveEvent</c>,
@@ -302,6 +310,12 @@ public sealed class EventPublisherComponent : ICarrierComponent
             );
             _subscriptions.Add(
                 EventBus.Register(plugin, "BlockExplodeEvent", OnBlockExplode, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "ActorKnockbackEvent", OnActorKnockback, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "ActorTeleportEvent", OnActorTeleport, scope: scope)
             );
             _subscriptions.Add(
                 EventBus.Register(plugin, "ActorDeathEvent", OnActorDeath, scope: scope)
@@ -1851,6 +1865,67 @@ public sealed class EventPublisherComponent : ICarrierComponent
         if (contract.IsCancelled)
         {
             explode.Cancel();
+        }
+    }
+
+    private void OnActorKnockback(NativeEvent native)
+    {
+        if (native.AsActorKnockback() is not { } knockback)
+        {
+            return;
+        }
+
+        var actor = knockback.Actor?.AsActor();
+        var source = knockback.Source;
+        var (world, x, y, z) = ReadPosition(actor);
+        var contract = new ContractEntityKnockback(
+            actor?.Type ?? string.Empty,
+            actor?.Id ?? 0,
+            world,
+            x,
+            y,
+            z,
+            source?.Type ?? string.Empty,
+            source?.Id ?? 0,
+            knockback.Knockback
+        );
+        _bus?.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            knockback.Cancel();
+        }
+    }
+
+    private void OnActorTeleport(NativeEvent native)
+    {
+        if (native.AsActorTeleport() is not { } teleport)
+        {
+            return;
+        }
+
+        var actor = teleport.Actor;
+        var fromLocation = MapLocation(teleport.FromLocation);
+        var toLocation = MapLocation(teleport.ToLocation);
+        var contract = new ContractEntityTeleport(
+            actor?.Type ?? string.Empty,
+            actor?.Id ?? 0,
+            fromLocation,
+            toLocation
+        );
+        _bus?.Publish(contract);
+        if (!ReferenceEquals(contract.From, fromLocation))
+        {
+            teleport.FromLocation = ToIdiomaticLocation(contract.From);
+        }
+
+        if (!ReferenceEquals(contract.To, toLocation))
+        {
+            teleport.ToLocation = ToIdiomaticLocation(contract.To);
+        }
+
+        if (contract.IsCancelled)
+        {
+            teleport.Cancel();
         }
     }
 

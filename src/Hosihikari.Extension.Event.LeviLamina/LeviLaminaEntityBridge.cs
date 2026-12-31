@@ -19,8 +19,10 @@ internal sealed unsafe class LeviLaminaEntityBridge : ILeviLaminaEntityBridge
     private const string DetachExport = "hosihikari_levilamina_entity_detach";
     private const string LastErrorExport = "hosihikari_levilamina_entity_last_error";
 
-    internal const uint RecordVersion = 1;
-    internal const uint RecordSize = 112;
+    internal const uint Version1 = 1;
+    internal const uint Version2 = 2;
+    internal const uint Version1Size = 112;
+    internal const uint Version2Size = 192;
 
     private readonly nint _library;
     private readonly Action<string> _log;
@@ -115,24 +117,55 @@ internal sealed unsafe class LeviLaminaEntityBridge : ILeviLaminaEntityBridge
     }
 
     /// <summary>Copies one native entity record out of the shim's layout.</summary>
-    internal static LeviLaminaEntityRecord Decode(NativeEntityEvent native) =>
-        new()
-        {
-            Kind = native.Kind,
-            Actor = native.Actor,
-            X = native.X,
-            Y = native.Y,
-            Z = native.Z,
-            EntityId = native.EntityId,
-            World = Decode(native.World),
-            EntityType = Decode(native.EntityType),
-            BlockType = Decode(native.BlockType),
-            BlockStates = Decode(native.BlockStates),
-        };
+    internal static LeviLaminaEntityRecord Decode(NativeEntityEvent native) => Decode(&native);
 
-    /// <summary>Copies the sink's cancel decision back into the shim's layout.</summary>
-    internal static void WriteDecision(NativeEntityEvent* native, LeviLaminaEntityRecord record) =>
+    /// <summary>Copies one native entity record, reading the version 2 tail only when present.</summary>
+    internal static LeviLaminaEntityRecord Decode(NativeEntityEvent* native)
+    {
+        var hasTail = native->Version >= Version2 && native->Size >= Version2Size;
+        return new()
+        {
+            Kind = native->Kind,
+            Actor = native->Actor,
+            X = native->X,
+            Y = native->Y,
+            Z = native->Z,
+            EntityId = native->EntityId,
+            World = Decode(native->World),
+            EntityType = Decode(native->EntityType),
+            BlockType = Decode(native->BlockType),
+            BlockStates = Decode(native->BlockStates),
+            SourceEntityId = hasTail ? native->SourceEntityId : 0,
+            SourceEntityType = hasTail ? Decode(native->SourceEntityType) : string.Empty,
+            KnockbackX = hasTail ? native->KnockbackX : 0f,
+            KnockbackY = hasTail ? native->KnockbackY : 0f,
+            KnockbackZ = hasTail ? native->KnockbackZ : 0f,
+            FromX = hasTail ? native->FromX : 0f,
+            FromY = hasTail ? native->FromY : 0f,
+            FromZ = hasTail ? native->FromZ : 0f,
+            FromYaw = hasTail ? native->FromYaw : 0f,
+            FromPitch = hasTail ? native->FromPitch : 0f,
+            ToX = hasTail ? native->ToX : 0f,
+            ToY = hasTail ? native->ToY : 0f,
+            ToZ = hasTail ? native->ToZ : 0f,
+            ToYaw = hasTail ? native->ToYaw : 0f,
+            ToPitch = hasTail ? native->ToPitch : 0f,
+        };
+    }
+
+    /// <summary>Copies the sink's cancel and teleport decisions back into the shim's layout.</summary>
+    internal static void WriteDecision(NativeEntityEvent* native, LeviLaminaEntityRecord record)
+    {
         native->Cancel = record.Cancel ? 1 : 0;
+        if (native->Version >= Version2 && native->Size >= Version2Size)
+        {
+            native->ToX = record.ToX;
+            native->ToY = record.ToY;
+            native->ToZ = record.ToZ;
+            native->ToYaw = record.ToYaw;
+            native->ToPitch = record.ToPitch;
+        }
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnEvent(nint userData, NativeEntityEvent* native)
@@ -162,10 +195,29 @@ internal sealed unsafe class LeviLaminaEntityBridge : ILeviLaminaEntityBridge
 
         try
         {
-            if (native->Size < RecordSize || native->Version != RecordVersion)
+            if (native->Size < Version1Size || native->Version < Version1 || native->Version > Version2)
             {
                 _log(
                     $"Ignoring a LeviLamina entity event with size {native->Size} and version {native->Version}."
+                );
+                return;
+            }
+
+            if (native->Version == Version2 && native->Size < Version2Size)
+            {
+                _log(
+                    $"Ignoring a LeviLamina entity event with size {native->Size} and version {native->Version}."
+                );
+                return;
+            }
+
+            var isActionKind =
+                native->Kind == (int)LeviLaminaEntityKind.EntityKnockback
+                || native->Kind == (int)LeviLaminaEntityKind.EntityTeleport;
+            if (isActionKind && native->Version < Version2)
+            {
+                _log(
+                    $"Ignoring a LeviLamina entity action event with size {native->Size} and version {native->Version}."
                 );
                 return;
             }
@@ -176,7 +228,7 @@ internal sealed unsafe class LeviLaminaEntityBridge : ILeviLaminaEntityBridge
                 return;
             }
 
-            var record = Decode(*native);
+            var record = Decode(native);
             sink(record);
             WriteDecision(native, record);
         }
@@ -223,4 +275,21 @@ internal struct NativeEntityEvent
     public NativeEntityStringView EntityType;
     public NativeEntityStringView BlockType;
     public NativeEntityStringView BlockStates;
+
+    // Version 2 additions, in declaration order at the tail of the version 1 record.
+    public long SourceEntityId;
+    public NativeEntityStringView SourceEntityType;
+    public float KnockbackX;
+    public float KnockbackY;
+    public float KnockbackZ;
+    public float FromX;
+    public float FromY;
+    public float FromZ;
+    public float FromYaw;
+    public float FromPitch;
+    public float ToX;
+    public float ToY;
+    public float ToZ;
+    public float ToYaw;
+    public float ToPitch;
 }
