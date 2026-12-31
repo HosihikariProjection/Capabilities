@@ -5,13 +5,14 @@ namespace Hosihikari.Extension.Event.Bedrock;
 
 /// <summary>The event capability over the self-hosted carrier's hooks.</summary>
 /// <remarks>
-/// join, leave, chat, block, interaction, command, death, drop, pickup, entity spawn/remove and
-/// explosion events publish the matching contracts; cancellable contracts write the shim's cancel
-/// action back, and chat and command replacements travel through the shim's rewrite buffer. Drop
-/// and pickup carry the item metadata and slot hint the bridge reported. Events dispatch
-/// synchronously on the server thread, inside the native handler, so handlers must not block and
-/// the player view is only valid for the callback. A rewrite that would not fit the shim's buffer
-/// falls back to the original text instead of being truncated.
+/// join, leave, chat, block, interaction, command, death, drop, pickup, entity spawn/remove,
+/// explosion, knockback and teleport events publish the matching contracts; cancellable
+/// contracts write the shim's cancel action back, and chat and command replacements travel
+/// through the shim's rewrite buffer. A replaced teleport destination is written back to the
+/// shim's teleport coordinates. Drop and pickup carry the item metadata and slot hint the bridge
+/// reported. Events dispatch synchronously on the server thread, inside the native handler, so
+/// handlers must not block and the player view is only valid for the callback. A rewrite that
+/// would not fit the shim's buffer falls back to the original text instead of being truncated.
 /// </remarks>
 internal sealed class BedrockEventService
 {
@@ -131,6 +132,12 @@ internal sealed class BedrockEventService
                     break;
                 case BedrockEventKind.BlockExplode:
                     DispatchBlockExplode(source);
+                    break;
+                case BedrockEventKind.EntityKnockback:
+                    DispatchEntityKnockback(source);
+                    break;
+                case BedrockEventKind.EntityTeleport:
+                    DispatchEntityTeleport(source);
                     break;
                 default:
                     _log($"An unknown event kind was received: {(int)source.Kind}.");
@@ -440,6 +447,61 @@ internal sealed class BedrockEventService
             ReadBlockStates(source.BlockStates)
         );
         _bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            source.Cancelled = true;
+        }
+    }
+
+    private void DispatchEntityKnockback(BedrockEvent source)
+    {
+        var contract = new EntityKnockbackEvent(
+            source.EntityType,
+            source.EntityId,
+            source.World,
+            source.X,
+            source.Y,
+            source.Z,
+            source.SourceEntityType,
+            source.SourceEntityId,
+            new Vector3(source.KnockbackX, source.KnockbackY, source.KnockbackZ)
+        );
+        _bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            source.Cancelled = true;
+        }
+    }
+
+    private void DispatchEntityTeleport(BedrockEvent source)
+    {
+        var from = new PlayerLocation(
+            source.World,
+            source.FromX,
+            source.FromY,
+            source.FromZ,
+            source.FromYaw,
+            source.FromPitch
+        );
+        var to = new PlayerLocation(
+            source.World,
+            source.ToX,
+            source.ToY,
+            source.ToZ,
+            source.ToYaw,
+            source.ToPitch
+        );
+        var contract = new EntityTeleportEvent(source.EntityType, source.EntityId, from, to);
+        _bus.Publish(contract);
+        if (!ReferenceEquals(contract.To, to))
+        {
+            source.ToX = contract.To.X;
+            source.ToY = contract.To.Y;
+            source.ToZ = contract.To.Z;
+            source.ToYaw = contract.To.Yaw;
+            source.ToPitch = contract.To.Pitch;
+        }
+
         if (contract.IsCancelled)
         {
             source.Cancelled = true;

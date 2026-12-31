@@ -7,13 +7,18 @@ internal enum LeviLaminaEntityKind
     EntityRemove = 11,
     EntityExplode = 12,
     BlockExplode = 13,
+    EntityKnockback = 14,
+    EntityTeleport = 15,
 }
 
 /// <summary>One entity or explosion record the LeviLamina shim hands to the adapter.</summary>
 /// <remarks>
 /// Native pointers and string views are borrowed from the native callback and are copied into
 /// managed strings while the callback runs. Setting <see cref="Cancel"/> asks the shim to cancel
-/// the native action where the hook supports it; removal ignores the flag.
+/// the native action where the hook supports it; removal ignores the flag. The source, knockback
+/// and location fields come from the version 2 record tail and stay at their defaults for
+/// version 1 records. A teleport's <see cref="ToX"/> and related destination fields are copied
+/// back to the native record by the bridge when a handler replaces the destination.
 /// </remarks>
 internal sealed class LeviLaminaEntityRecord
 {
@@ -46,6 +51,51 @@ internal sealed class LeviLaminaEntityRecord
 
     /// <summary>The exploding block's states as a JSON object, or empty when absent.</summary>
     public string BlockStates { get; init; } = string.Empty;
+
+    /// <summary>The knockback source entity's unique id, or zero when no source was reported.</summary>
+    public long SourceEntityId { get; init; }
+
+    /// <summary>The knockback source entity's type identifier, or empty when no source was reported.</summary>
+    public string SourceEntityType { get; init; } = string.Empty;
+
+    /// <summary>The knockback delta x component.</summary>
+    public float KnockbackX { get; init; }
+
+    /// <summary>The knockback delta y component.</summary>
+    public float KnockbackY { get; init; }
+
+    /// <summary>The knockback delta z component.</summary>
+    public float KnockbackZ { get; init; }
+
+    /// <summary>The teleport origin x coordinate.</summary>
+    public float FromX { get; init; }
+
+    /// <summary>The teleport origin y coordinate.</summary>
+    public float FromY { get; init; }
+
+    /// <summary>The teleport origin z coordinate.</summary>
+    public float FromZ { get; init; }
+
+    /// <summary>The teleport origin yaw in degrees.</summary>
+    public float FromYaw { get; init; }
+
+    /// <summary>The teleport origin pitch in degrees.</summary>
+    public float FromPitch { get; init; }
+
+    /// <summary>The teleport destination x coordinate; a replacement is written back to the shim.</summary>
+    public float ToX { get; set; }
+
+    /// <summary>The teleport destination y coordinate; a replacement is written back to the shim.</summary>
+    public float ToY { get; set; }
+
+    /// <summary>The teleport destination z coordinate; a replacement is written back to the shim.</summary>
+    public float ToZ { get; set; }
+
+    /// <summary>The teleport destination yaw in degrees; a replacement is written back to the shim.</summary>
+    public float ToYaw { get; set; }
+
+    /// <summary>The teleport destination pitch in degrees; a replacement is written back to the shim.</summary>
+    public float ToPitch { get; set; }
 
     /// <summary>Whether the native action should be cancelled.</summary>
     public bool Cancel { get; set; }

@@ -17,6 +17,8 @@ internal enum BedrockEventKind
     EntityRemove = 11,
     EntityExplode = 12,
     BlockExplode = 13,
+    EntityKnockback = 14,
+    EntityTeleport = 15,
 }
 
 /// <summary>What the shim should do with the native handler call.</summary>
@@ -167,6 +169,51 @@ internal sealed class BedrockEvent
 
     /// <summary>The entity's unique id, for spawn, remove and entity explosion events on version 7 shims; zero when none.</summary>
     public long EntityId { get; init; }
+
+    /// <summary>The knockback source entity's unique id, for knockback events on version 8 shims; zero when none.</summary>
+    public long SourceEntityId { get; init; }
+
+    /// <summary>The knockback source entity's type identifier, for knockback events on version 8 shims; empty when none.</summary>
+    public string SourceEntityType { get; init; } = string.Empty;
+
+    /// <summary>The knockback delta x component, for knockback events on version 8 shims.</summary>
+    public float KnockbackX { get; init; }
+
+    /// <summary>The knockback delta y component, for knockback events on version 8 shims.</summary>
+    public float KnockbackY { get; init; }
+
+    /// <summary>The knockback delta z component, for knockback events on version 8 shims.</summary>
+    public float KnockbackZ { get; init; }
+
+    /// <summary>The teleport origin x coordinate, for teleport events on version 8 shims.</summary>
+    public float FromX { get; init; }
+
+    /// <summary>The teleport origin y coordinate, for teleport events on version 8 shims.</summary>
+    public float FromY { get; init; }
+
+    /// <summary>The teleport origin z coordinate, for teleport events on version 8 shims.</summary>
+    public float FromZ { get; init; }
+
+    /// <summary>The teleport origin yaw in degrees, for teleport events on version 8 shims.</summary>
+    public float FromYaw { get; init; }
+
+    /// <summary>The teleport origin pitch in degrees, for teleport events on version 8 shims.</summary>
+    public float FromPitch { get; init; }
+
+    /// <summary>The teleport destination x coordinate; a replacement is written back to the shim.</summary>
+    public float ToX { get; set; }
+
+    /// <summary>The teleport destination y coordinate; a replacement is written back to the shim.</summary>
+    public float ToY { get; set; }
+
+    /// <summary>The teleport destination z coordinate; a replacement is written back to the shim.</summary>
+    public float ToZ { get; set; }
+
+    /// <summary>The teleport destination yaw in degrees; a replacement is written back to the shim.</summary>
+    public float ToYaw { get; set; }
+
+    /// <summary>The teleport destination pitch in degrees; a replacement is written back to the shim.</summary>
+    public float ToPitch { get; set; }
 
     /// <summary>The damage type identifier, for death only.</summary>
     public string DamageType { get; init; } = string.Empty;
