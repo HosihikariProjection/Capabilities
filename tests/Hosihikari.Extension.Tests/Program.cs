@@ -2216,6 +2216,251 @@ Check(
     Throws<ArgumentNullException>(() => new BlockExplodeEvent("w", 0, 0, 0, null!))
 );
 
+var cookStates = new Dictionary<string, object>
+{
+    ["lit"] = true,
+    ["cooking"] = 1,
+};
+var blockCookEvent = new BlockCookEvent(
+    "minecraft:overworld",
+    4,
+    65,
+    9,
+    "minecraft:campfire",
+    cookStates,
+    "minecraft:beef",
+    2,
+    "minecraft:cooked_beef",
+    2
+);
+Check(
+    "block cook keeps its block and item snapshots",
+    blockCookEvent is
+    {
+        World: "minecraft:overworld",
+        X: 4,
+        Y: 65,
+        Z: 9,
+        BlockType: "minecraft:campfire",
+        SourceItemType: "minecraft:beef",
+        SourceAmount: 2,
+        ResultItemType: "minecraft:cooked_beef",
+        ResultAmount: 2,
+    }
+        && blockCookEvent.BlockStates.Count == 2
+        && (bool)blockCookEvent.BlockStates["lit"]
+        && (int)blockCookEvent.BlockStates["cooking"] == 1
+        && blockCookEvent.BlockStatesJson == """{"cooking":1,"lit":true}"""
+);
+cookStates["lit"] = false;
+Check(
+    "block cook copies the source states",
+    (bool)blockCookEvent.BlockStates["lit"]
+);
+Check("block cook starts uncancelled", !blockCookEvent.IsCancelled);
+blockCookEvent.Cancel();
+Check("block cook cancels", blockCookEvent.IsCancelled);
+Check(
+    "block cook defaults to empty states and items",
+    new BlockCookEvent("w", 0, 0, 0, "t") is
+    {
+        BlockStates.Count: 0,
+        BlockStatesJson: null,
+        SourceItemType: "",
+        SourceAmount: 0,
+        ResultItemType: "",
+        ResultAmount: 0,
+    }
+);
+Check(
+    "block cook rejects a null world",
+    Throws<ArgumentNullException>(() => new BlockCookEvent(null!, 0, 0, 0, "t"))
+);
+Check(
+    "block cook rejects a null type",
+    Throws<ArgumentNullException>(() => new BlockCookEvent("w", 0, 0, 0, null!))
+);
+Check(
+    "block cook rejects a null source type",
+    Throws<ArgumentNullException>(() => new BlockCookEvent("w", 0, 0, 0, "t", null, null!))
+);
+Check(
+    "block cook rejects a null result type",
+    Throws<ArgumentNullException>(() =>
+        new BlockCookEvent("w", 0, 0, 0, "t", null, "", 0, null!)
+    )
+);
+
+var pistonStates = new Dictionary<string, object> { ["facing_direction"] = 4 };
+var pistonExtendEvent = new BlockPistonExtendEvent(
+    "minecraft:overworld",
+    8,
+    64,
+    12,
+    "minecraft:piston",
+    BlockFace.East,
+    pistonStates
+);
+Check(
+    "piston extend keeps its block snapshot and direction",
+    pistonExtendEvent is
+    {
+        World: "minecraft:overworld",
+        X: 8,
+        Y: 64,
+        Z: 12,
+        BlockType: "minecraft:piston",
+        Direction: BlockFace.East,
+    }
+        && pistonExtendEvent.BlockStates.Count == 1
+        && (int)pistonExtendEvent.BlockStates["facing_direction"] == 4
+        && pistonExtendEvent.BlockStatesJson == """{"facing_direction":4}"""
+);
+pistonStates["facing_direction"] = 2;
+Check(
+    "piston extend copies the source states",
+    (int)pistonExtendEvent.BlockStates["facing_direction"] == 4
+);
+Check("piston extend starts uncancelled", !pistonExtendEvent.IsCancelled);
+pistonExtendEvent.Cancel();
+Check("piston extend cancels", pistonExtendEvent.IsCancelled);
+Check(
+    "piston extend defaults to empty states and allows unknown direction",
+    new BlockPistonExtendEvent("w", 0, 0, 0, "t", BlockFace.Unknown) is
+    {
+        Direction: BlockFace.Unknown,
+        BlockStates.Count: 0,
+        BlockStatesJson: null,
+    }
+);
+Check(
+    "piston extend rejects a null world",
+    Throws<ArgumentNullException>(() =>
+        new BlockPistonExtendEvent(null!, 0, 0, 0, "t", BlockFace.Up)
+    )
+);
+Check(
+    "piston extend rejects a null type",
+    Throws<ArgumentNullException>(() =>
+        new BlockPistonExtendEvent("w", 0, 0, 0, null!, BlockFace.Up)
+    )
+);
+Check(
+    "piston extend rejects an unknown face value",
+    Throws<ArgumentOutOfRangeException>(() =>
+        new BlockPistonExtendEvent("w", 0, 0, 0, "t", (BlockFace)99)
+    )
+);
+
+var pistonRetractEvent = new BlockPistonRetractEvent(
+    "minecraft:overworld",
+    8,
+    64,
+    12,
+    "minecraft:sticky_piston",
+    BlockFace.West,
+    new Dictionary<string, object> { ["facing_direction"] = 5 }
+);
+Check(
+    "piston retract keeps its block snapshot and direction",
+    pistonRetractEvent is
+    {
+        World: "minecraft:overworld",
+        X: 8,
+        Y: 64,
+        Z: 12,
+        BlockType: "minecraft:sticky_piston",
+        Direction: BlockFace.West,
+    }
+        && pistonRetractEvent.BlockStates.Count == 1
+        && (int)pistonRetractEvent.BlockStates["facing_direction"] == 5
+        && pistonRetractEvent.BlockStatesJson == """{"facing_direction":5}"""
+);
+Check("piston retract starts uncancelled", !pistonRetractEvent.IsCancelled);
+pistonRetractEvent.Cancel();
+Check("piston retract cancels", pistonRetractEvent.IsCancelled);
+Check(
+    "piston retract defaults to empty states",
+    new BlockPistonRetractEvent("w", 0, 0, 0, "t", BlockFace.Down) is
+    {
+        Direction: BlockFace.Down,
+        BlockStates.Count: 0,
+        BlockStatesJson: null,
+    }
+);
+Check(
+    "piston retract rejects a null world",
+    Throws<ArgumentNullException>(() =>
+        new BlockPistonRetractEvent(null!, 0, 0, 0, "t", BlockFace.Down)
+    )
+);
+Check(
+    "piston retract rejects a null type",
+    Throws<ArgumentNullException>(() =>
+        new BlockPistonRetractEvent("w", 0, 0, 0, null!, BlockFace.Down)
+    )
+);
+Check(
+    "piston retract rejects an unknown face value",
+    Throws<ArgumentOutOfRangeException>(() =>
+        new BlockPistonRetractEvent("w", 0, 0, 0, "t", (BlockFace)(-2))
+    )
+);
+
+var leavesStates = new Dictionary<string, object>
+{
+    ["persistent_bit"] = false,
+    ["update_bit"] = true,
+};
+var leavesDecayEvent = new LeavesDecayEvent(
+    "minecraft:overworld",
+    16,
+    70,
+    20,
+    "minecraft:oak_leaves",
+    leavesStates
+);
+Check(
+    "leaves decay keeps its block snapshot",
+    leavesDecayEvent is
+    {
+        World: "minecraft:overworld",
+        X: 16,
+        Y: 70,
+        Z: 20,
+        BlockType: "minecraft:oak_leaves",
+    }
+        && leavesDecayEvent.BlockStates.Count == 2
+        && !(bool)leavesDecayEvent.BlockStates["persistent_bit"]
+        && (bool)leavesDecayEvent.BlockStates["update_bit"]
+        && leavesDecayEvent.BlockStatesJson
+            == """{"persistent_bit":false,"update_bit":true}"""
+);
+leavesStates["update_bit"] = false;
+Check(
+    "leaves decay copies the source states",
+    (bool)leavesDecayEvent.BlockStates["update_bit"]
+);
+Check("leaves decay starts uncancelled", !leavesDecayEvent.IsCancelled);
+leavesDecayEvent.Cancel();
+Check("leaves decay cancels", leavesDecayEvent.IsCancelled);
+Check(
+    "leaves decay defaults to empty states",
+    new LeavesDecayEvent("w", 0, 0, 0, "t") is
+    {
+        BlockStates.Count: 0,
+        BlockStatesJson: null,
+    }
+);
+Check(
+    "leaves decay rejects a null world",
+    Throws<ArgumentNullException>(() => new LeavesDecayEvent(null!, 0, 0, 0, "t"))
+);
+Check(
+    "leaves decay rejects a null type",
+    Throws<ArgumentNullException>(() => new LeavesDecayEvent("w", 0, 0, 0, null!))
+);
+
 var knockbackEvent = new EntityKnockbackEvent(
     "minecraft:zombie",
     12,
