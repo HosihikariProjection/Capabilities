@@ -11,7 +11,8 @@ namespace Hosihikari.Extension.Event;
 /// </para>
 /// <para>
 /// A replacement written to <see cref="Command"/> is dispatched by the carrier; cancelling stops
-/// the command.
+/// the command. The line is reported in the carrier's raw form: Endstone's console passes a
+/// leading <c>/</c> and a trailing space, and accepts a replacement with or without the slash.
 /// </para>
 /// </remarks>
 public sealed class ServerCommandEvent : CancellableExtensionEvent
