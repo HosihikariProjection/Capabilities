@@ -22,6 +22,9 @@ using ContractJoin = Hosihikari.Extension.Event.PlayerJoinEvent;
 using ContractLeave = Hosihikari.Extension.Event.PlayerLeaveEvent;
 using ContractPickupItem = Hosihikari.Extension.Event.PlayerPickupItemEvent;
 using ContractRespawn = Hosihikari.Extension.Event.PlayerRespawnEvent;
+using ContractServerCommand = Hosihikari.Extension.Event.ServerCommandEvent;
+using ContractServerLoad = Hosihikari.Extension.Event.ServerLoadEvent;
+using ContractServerLoadType = Hosihikari.Extension.Event.ServerLoadType;
 using InteropActor = Hosihikari.Binding.LeviLamina.Interop.Actor;
 using InteropActorDamageSource = Hosihikari.Binding.LeviLamina.Interop.ActorDamageSource;
 using InteropActorHurt = Hosihikari.Binding.LeviLamina.Interop.ll.@event.ActorHurtEvent;
@@ -47,6 +50,7 @@ using InteropPlayerDie = Hosihikari.Binding.LeviLamina.Interop.ll.@event.PlayerD
 using InteropPlacingBlock = Hosihikari.Binding.LeviLamina.Interop.ll.@event.PlayerPlacingBlockEvent;
 using InteropPlayerRespawn = Hosihikari.Binding.LeviLamina.Interop.ll.@event.PlayerRespawnEvent;
 using InteropServerPlayer = Hosihikari.Binding.LeviLamina.Interop.ServerPlayer;
+using InteropServerStarted = Hosihikari.Binding.LeviLamina.Interop.ll.@event.ServerStartedEvent;
 using InteropSpawningMob = Hosihikari.Binding.LeviLamina.Interop.ll.@event.SpawningMobEvent;
 
 namespace Hosihikari.Extension.Event.LeviLamina;
@@ -61,7 +65,10 @@ namespace Hosihikari.Extension.Event.LeviLamina;
 /// <para>
 /// The surface maps the loader's events onto the contracts as follows: join/disconnect/chat keep
 /// their existing wiring; <c>ExecutingCommandEvent</c> feeds <c>PlayerCommandEvent</c> for player
-/// origins; <c>PlayerDestroyBlockEvent</c> feeds <c>BlockBreakEvent</c>;
+/// origins and <c>ServerCommandEvent</c> for dedicated-server origins (sender <c>Server</c>, with
+/// command rewrites written back and cancellation forwarded);
+/// <c>ServerStartedEvent</c> feeds <c>ServerLoadEvent</c> with <c>Startup</c> (the loader has no
+/// reload entry); <c>PlayerDestroyBlockEvent</c> feeds <c>BlockBreakEvent</c>;
 /// <c>PlayerPlacingBlockEvent</c> feeds <c>BlockPlaceEvent</c>;
 /// <c>PlayerInteractBlockEvent</c> feeds <c>PlayerInteractEvent</c> as
 /// <c>RightClickBlock</c>; <c>MobDieEvent</c> and <c>PlayerDieEvent</c> feed
@@ -92,6 +99,11 @@ namespace Hosihikari.Extension.Event.LeviLamina;
 /// through the player registry remembered at join/disconnect, because the projected surface
 /// exposes no level lookup to turn a damage source's actor id into an actor); the death message
 /// is not projected on this line and stays empty.
+/// </para>
+/// <para>
+/// <c>ChunkLoadEvent</c>, <c>ChunkUnloadEvent</c>, <c>WeatherChangeEvent</c> and
+/// <c>ThunderChangeEvent</c> have no loader event on this line and stay unpublished here; the
+/// shim does not project native hooks for them yet.
 /// </para>
 /// </remarks>
 public sealed class EventPublisherComponent : ICarrierComponent
@@ -174,6 +186,8 @@ public sealed class EventPublisherComponent : ICarrierComponent
         Listen(hurtName, OnEntityDamage);
         var (spawningName, _) = InteropSpawningMob.eventId();
         Listen(spawningName, OnEntitySpawn);
+        var (serverStartedName, _) = InteropServerStarted.eventId();
+        Listen(serverStartedName, OnServerStarted);
 
         try
         {
@@ -377,7 +391,26 @@ public sealed class EventPublisherComponent : ICarrierComponent
             return;
         }
 
-        if (origin.getOriginType() != (byte)InteropCommandOriginType.Player)
+        var originType = origin.getOriginType();
+        if (originType == (byte)InteropCommandOriginType.DedicatedServer)
+        {
+            var sentServerCommand = context.mCommand;
+            var serverContract = new ContractServerCommand("Server", sentServerCommand);
+            bus.Publish(serverContract);
+            if (!string.Equals(serverContract.Command, sentServerCommand, StringComparison.Ordinal))
+            {
+                context.mCommand = serverContract.Command;
+            }
+
+            if (serverContract.IsCancelled)
+            {
+                executing.AsCancellable_ll__event__ExecuteCommandEvent_()?.cancel();
+            }
+
+            return;
+        }
+
+        if (originType != (byte)InteropCommandOriginType.Player)
         {
             return;
         }
@@ -399,6 +432,12 @@ public sealed class EventPublisherComponent : ICarrierComponent
         {
             executing.AsCancellable_ll__event__ExecuteCommandEvent_()?.cancel();
         }
+    }
+
+    private void OnServerStarted(InteropEvent native)
+    {
+        _ = native;
+        _bus?.Publish(new ContractServerLoad(ContractServerLoadType.Startup));
     }
 
     private void OnBlockBreak(InteropEvent native)

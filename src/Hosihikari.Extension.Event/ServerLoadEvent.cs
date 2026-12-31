@@ -1,0 +1,34 @@
+namespace Hosihikari.Extension.Event;
+
+/// <summary>The server finished starting up or reloading.</summary>
+/// <remarks>
+/// <para>
+/// Observation-only. Endstone publishes this from its native <c>ServerLoadEvent</c> for both
+/// startup and reload. LeviLamina maps the loader's <c>ServerStartedEvent</c> to
+/// <see cref="ServerLoadType.Startup"/> only, because the loader exposes no reload event. The
+/// self-hosted Bedrock carrier does not publish this event yet.
+/// </para>
+/// </remarks>
+public sealed class ServerLoadEvent : ExtensionEvent
+{
+    /// <summary>Creates the event for the completed load.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="loadType"/> is not a <see cref="ServerLoadType"/> value.
+    /// </exception>
+    public ServerLoadEvent(ServerLoadType loadType)
+    {
+        if (!Enum.IsDefined(loadType))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(loadType),
+                loadType,
+                "Unknown server load type."
+            );
+        }
+
+        LoadType = loadType;
+    }
+
+    /// <summary>Whether startup or a reload completed.</summary>
+    public ServerLoadType LoadType { get; }
+}

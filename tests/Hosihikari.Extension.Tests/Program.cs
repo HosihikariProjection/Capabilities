@@ -1117,6 +1117,111 @@ Check(
             == GameMode.Spectator
 );
 Check(
+    "server load mirrors the Endstone values",
+    (int)ServerLoadType.Startup == 0 && (int)ServerLoadType.Reload == 1
+);
+Check(
+    "Endstone server load maps onto the contract enum",
+    EndstoneEventPublisher.MapServerLoadType(Hosihikari.Binding.Endstone.ServerLoadType.Startup)
+        == ServerLoadType.Startup
+        && EndstoneEventPublisher.MapServerLoadType(
+            Hosihikari.Binding.Endstone.ServerLoadType.Reload
+        ) == ServerLoadType.Reload
+);
+Check(
+    "Endstone unknown server load type is rejected",
+    Throws<ArgumentOutOfRangeException>(() =>
+        EndstoneEventPublisher.MapServerLoadType((Hosihikari.Binding.Endstone.ServerLoadType)99)
+    )
+);
+var serverLoadStartup = new ServerLoadEvent(ServerLoadType.Startup);
+var serverLoadReload = new ServerLoadEvent(ServerLoadType.Reload);
+Check(
+    "server load keeps its type",
+    serverLoadStartup.LoadType == ServerLoadType.Startup
+        && serverLoadReload.LoadType == ServerLoadType.Reload
+);
+Check(
+    "server load is observation-only",
+    !typeof(CancellableExtensionEvent).IsAssignableFrom(typeof(ServerLoadEvent))
+);
+Check(
+    "server load rejects an unknown type",
+    Throws<ArgumentOutOfRangeException>(() => new ServerLoadEvent((ServerLoadType)99))
+);
+var chunkLoad = new ChunkLoadEvent("Overworld", 12, -34);
+Check(
+    "chunk load keeps its chunk",
+    chunkLoad.World == "Overworld" && chunkLoad.ChunkX == 12 && chunkLoad.ChunkZ == -34
+);
+Check(
+    "chunk load is observation-only",
+    !typeof(CancellableExtensionEvent).IsAssignableFrom(typeof(ChunkLoadEvent))
+);
+Check(
+    "chunk load rejects a null world",
+    Throws<ArgumentNullException>(() => new ChunkLoadEvent(null!, 0, 0))
+);
+var chunkUnload = new ChunkUnloadEvent("Nether", -5, 6);
+Check(
+    "chunk unload keeps its chunk",
+    chunkUnload.World == "Nether" && chunkUnload.ChunkX == -5 && chunkUnload.ChunkZ == 6
+);
+Check(
+    "chunk unload is observation-only",
+    !typeof(CancellableExtensionEvent).IsAssignableFrom(typeof(ChunkUnloadEvent))
+);
+Check(
+    "chunk unload rejects a null world",
+    Throws<ArgumentNullException>(() => new ChunkUnloadEvent(null!, 0, 0))
+);
+var weatherChange = new WeatherChangeEvent("Overworld", true);
+Check(
+    "weather change keeps its world and target state",
+    weatherChange.World == "Overworld" && weatherChange.ToWeatherState
+);
+Check("weather change starts uncancelled", !weatherChange.IsCancelled);
+weatherChange.Cancel();
+Check("weather change cancels", weatherChange.IsCancelled);
+Check(
+    "weather change rejects a null world",
+    Throws<ArgumentNullException>(() => new WeatherChangeEvent(null!, true))
+);
+var thunderChange = new ThunderChangeEvent("Overworld", false);
+Check(
+    "thunder change keeps its world and target state",
+    thunderChange.World == "Overworld" && !thunderChange.ToThunderState
+);
+Check("thunder change starts uncancelled", !thunderChange.IsCancelled);
+thunderChange.Cancel();
+Check("thunder change cancels", thunderChange.IsCancelled);
+Check(
+    "thunder change rejects a null world",
+    Throws<ArgumentNullException>(() => new ThunderChangeEvent(null!, false))
+);
+var serverCommand = new ServerCommandEvent("Server", "weather rain");
+Check(
+    "server command keeps its sender and command",
+    serverCommand.SenderName == "Server" && serverCommand.Command == "weather rain"
+);
+serverCommand.Command = "weather clear";
+Check("server command is writable", serverCommand.Command == "weather clear");
+Check("server command starts uncancelled", !serverCommand.IsCancelled);
+serverCommand.Cancel();
+Check("server command cancels", serverCommand.IsCancelled);
+Check(
+    "server command rejects a null sender",
+    Throws<ArgumentNullException>(() => new ServerCommandEvent(null!, "say hi"))
+);
+Check(
+    "server command rejects a null command",
+    Throws<ArgumentNullException>(() => new ServerCommandEvent("Server", null!))
+);
+Check(
+    "server command rejects clearing its command",
+    Throws<ArgumentNullException>(() => serverCommand.Command = null!)
+);
+Check(
     "player hand mirrors the Endstone values",
     (int)PlayerHand.MainHand == 0 && (int)PlayerHand.OffHand == 1
 );

@@ -11,6 +11,8 @@ using ContractBlockFace = Hosihikari.Extension.Event.BlockFace;
 using ContractBlockPistonExtend = Hosihikari.Extension.Event.BlockPistonExtendEvent;
 using ContractBlockPistonRetract = Hosihikari.Extension.Event.BlockPistonRetractEvent;
 using ContractBlockPlace = Hosihikari.Extension.Event.BlockPlaceEvent;
+using ContractChunkLoad = Hosihikari.Extension.Event.ChunkLoadEvent;
+using ContractChunkUnload = Hosihikari.Extension.Event.ChunkUnloadEvent;
 using ContractLeavesDecay = Hosihikari.Extension.Event.LeavesDecayEvent;
 using ContractBlockSnapshot = Hosihikari.Extension.Event.BlockSnapshot;
 using ContractChat = Hosihikari.Extension.Event.PlayerChatEvent;
@@ -47,9 +49,14 @@ using ContractLogin = Hosihikari.Extension.Event.PlayerLoginEvent;
 using ContractMove = Hosihikari.Extension.Event.PlayerMoveEvent;
 using ContractPickupItem = Hosihikari.Extension.Event.PlayerPickupItemEvent;
 using ContractRespawn = Hosihikari.Extension.Event.PlayerRespawnEvent;
+using ContractServerCommand = Hosihikari.Extension.Event.ServerCommandEvent;
+using ContractServerLoad = Hosihikari.Extension.Event.ServerLoadEvent;
+using ContractServerLoadType = Hosihikari.Extension.Event.ServerLoadType;
 using ContractSignEdit = Hosihikari.Extension.Event.PlayerSignEditEvent;
 using ContractSignFace = Hosihikari.Extension.Event.SignFace;
 using ContractTeleport = Hosihikari.Extension.Event.PlayerTeleportEvent;
+using ContractThunderChange = Hosihikari.Extension.Event.ThunderChangeEvent;
+using ContractWeatherChange = Hosihikari.Extension.Event.WeatherChangeEvent;
 using InteropActor = Hosihikari.Binding.Endstone.Interop.endstone.Actor;
 using InteropItemMeta = Hosihikari.Binding.Endstone.Interop.endstone.ItemMeta;
 using InteropPlugin = Hosihikari.Binding.Endstone.Interop.endstone.Plugin;
@@ -118,6 +125,14 @@ namespace Hosihikari.Extension.Event.Endstone;
 /// direction; all four are cancellable and write the cancel back to the native event.
 /// <c>BlockCookEvent</c> fires only for campfires. LeviLamina and Bedrock do not publish these
 /// four contracts yet.
+/// </para>
+/// <para>
+/// <c>ChunkLoadEvent</c> and <c>ChunkUnloadEvent</c> publish observation-only chunk events with
+/// the dimension name and chunk coordinates; <c>WeatherChangeEvent</c> and
+/// <c>ThunderChangeEvent</c> publish the target state and write cancellation back to the native
+/// event; <c>ServerLoadEvent</c> maps startup/reload; and <c>ServerCommandEvent</c> publishes the
+/// dedicated server console's command with writable command text and cancellation, alongside the
+/// existing armor-stand snapshot taken for every server command.
 /// </para>
 /// <para>
 /// <c>ActorKnockbackEvent</c> feeds <c>EntityKnockbackEvent</c> (living mobs, with the source
@@ -375,6 +390,21 @@ public sealed class EventPublisherComponent : ICarrierComponent
             );
             _subscriptions.Add(
                 EventBus.Register(plugin, "PacketReceiveEvent", OnPacketReceive, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "ChunkLoadEvent", OnChunkLoad, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "ChunkUnloadEvent", OnChunkUnload, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "WeatherChangeEvent", OnWeatherChange, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "ThunderChangeEvent", OnThunderChange, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "ServerLoadEvent", OnServerLoad, scope: scope)
             );
             StartContainer();
             StartEntityContainer();
@@ -681,6 +711,103 @@ public sealed class EventPublisherComponent : ICarrierComponent
     private void OnServerCommand(NativeEvent native)
     {
         SnapshotArmorStands();
+        if (native.AsServerCommand() is not { } command)
+        {
+            return;
+        }
+
+        var sentCommand = command.Command;
+        var contract = new ContractServerCommand(command.Sender?.Name ?? string.Empty, sentCommand);
+        _bus?.Publish(contract);
+        if (!string.Equals(contract.Command, sentCommand, StringComparison.Ordinal))
+        {
+            command.Command = contract.Command;
+        }
+
+        if (contract.IsCancelled)
+        {
+            command.Cancel();
+        }
+    }
+
+    private void OnChunkLoad(NativeEvent native)
+    {
+        if (native.AsChunkLoad() is not { Chunk: { } chunk })
+        {
+            return;
+        }
+
+        _bus?.Publish(
+            new ContractChunkLoad(chunk.Dimension?.getName() ?? string.Empty, chunk.X, chunk.Z)
+        );
+    }
+
+    private void OnChunkUnload(NativeEvent native)
+    {
+        if (native.AsChunkUnload() is not { Chunk: { } chunk })
+        {
+            return;
+        }
+
+        _bus?.Publish(
+            new ContractChunkUnload(chunk.Dimension?.getName() ?? string.Empty, chunk.X, chunk.Z)
+        );
+    }
+
+    private void OnWeatherChange(NativeEvent native)
+    {
+        if (native.AsWeatherChange() is not { } weather)
+        {
+            return;
+        }
+
+        var contract = new ContractWeatherChange(
+            ReadWeatherWorld(weather.Level),
+            weather.ToWeatherState
+        );
+        _bus?.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            weather.Cancel();
+        }
+    }
+
+    private void OnThunderChange(NativeEvent native)
+    {
+        if (native.AsThunderChange() is not { } thunder)
+        {
+            return;
+        }
+
+        var contract = new ContractThunderChange(
+            ReadWeatherWorld(thunder.Level),
+            thunder.ToThunderState
+        );
+        _bus?.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            thunder.Cancel();
+        }
+    }
+
+    private void OnServerLoad(NativeEvent native)
+    {
+        if (native.AsServerLoad() is not { } load)
+        {
+            return;
+        }
+
+        _bus?.Publish(new ContractServerLoad(MapServerLoadType(load.Type)));
+    }
+
+    private static string ReadWeatherWorld(Level? level)
+    {
+        if (level is null)
+        {
+            return string.Empty;
+        }
+
+        return level.Interop.getDimension("Overworld")?.getName() ?? level.Name;
     }
 
     private void OnBlockBreak(NativeEvent native)
@@ -1795,6 +1922,20 @@ public sealed class EventPublisherComponent : ICarrierComponent
                 nameof(mode),
                 mode,
                 "Unknown game mode."
+            ),
+        };
+
+    internal static ContractServerLoadType MapServerLoadType(
+        Hosihikari.Binding.Endstone.ServerLoadType type
+    ) =>
+        type switch
+        {
+            Hosihikari.Binding.Endstone.ServerLoadType.Startup => ContractServerLoadType.Startup,
+            Hosihikari.Binding.Endstone.ServerLoadType.Reload => ContractServerLoadType.Reload,
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(type),
+                type,
+                "Unknown server load type."
             ),
         };
 
