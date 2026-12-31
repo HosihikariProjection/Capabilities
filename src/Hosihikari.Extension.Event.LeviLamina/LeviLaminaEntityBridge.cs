@@ -21,8 +21,10 @@ internal sealed unsafe class LeviLaminaEntityBridge : ILeviLaminaEntityBridge
 
     internal const uint Version1 = 1;
     internal const uint Version2 = 2;
+    internal const uint Version3 = 3;
     internal const uint Version1Size = 112;
     internal const uint Version2Size = 192;
+    internal const uint Version3Size = 240;
 
     private readonly nint _library;
     private readonly Action<string> _log;
@@ -119,10 +121,11 @@ internal sealed unsafe class LeviLaminaEntityBridge : ILeviLaminaEntityBridge
     /// <summary>Copies one native entity record out of the shim's layout.</summary>
     internal static LeviLaminaEntityRecord Decode(NativeEntityEvent native) => Decode(&native);
 
-    /// <summary>Copies one native entity record, reading the version 2 tail only when present.</summary>
+    /// <summary>Copies one native entity record, reading the appended tails only when present.</summary>
     internal static LeviLaminaEntityRecord Decode(NativeEntityEvent* native)
     {
         var hasTail = native->Version >= Version2 && native->Size >= Version2Size;
+        var hasBlockTail = native->Version >= Version3 && native->Size >= Version3Size;
         return new()
         {
             Kind = native->Kind,
@@ -150,6 +153,11 @@ internal sealed unsafe class LeviLaminaEntityBridge : ILeviLaminaEntityBridge
             ToZ = hasTail ? native->ToZ : 0f,
             ToYaw = hasTail ? native->ToYaw : 0f,
             ToPitch = hasTail ? native->ToPitch : 0f,
+            SourceItemType = hasBlockTail ? Decode(native->SourceItemType) : string.Empty,
+            ResultItemType = hasBlockTail ? Decode(native->ResultItemType) : string.Empty,
+            Direction = hasBlockTail ? native->Direction : -1,
+            SourceAmount = hasBlockTail ? native->SourceAmount : 0,
+            ResultAmount = hasBlockTail ? native->ResultAmount : 0,
         };
     }
 
@@ -195,7 +203,7 @@ internal sealed unsafe class LeviLaminaEntityBridge : ILeviLaminaEntityBridge
 
         try
         {
-            if (native->Size < Version1Size || native->Version < Version1 || native->Version > Version2)
+            if (native->Size < Version1Size || native->Version < Version1 || native->Version > Version3)
             {
                 _log(
                     $"Ignoring a LeviLamina entity event with size {native->Size} and version {native->Version}."
@@ -203,7 +211,10 @@ internal sealed unsafe class LeviLaminaEntityBridge : ILeviLaminaEntityBridge
                 return;
             }
 
-            if (native->Version == Version2 && native->Size < Version2Size)
+            if (
+                (native->Version >= Version2 && native->Size < Version2Size)
+                || (native->Version >= Version3 && native->Size < Version3Size)
+            )
             {
                 _log(
                     $"Ignoring a LeviLamina entity event with size {native->Size} and version {native->Version}."
@@ -218,6 +229,19 @@ internal sealed unsafe class LeviLaminaEntityBridge : ILeviLaminaEntityBridge
             {
                 _log(
                     $"Ignoring a LeviLamina entity action event with size {native->Size} and version {native->Version}."
+                );
+                return;
+            }
+
+            var isBlockEventKind =
+                native->Kind == (int)LeviLaminaEntityKind.BlockCook
+                || native->Kind == (int)LeviLaminaEntityKind.BlockPistonExtend
+                || native->Kind == (int)LeviLaminaEntityKind.BlockPistonRetract
+                || native->Kind == (int)LeviLaminaEntityKind.LeavesDecay;
+            if (isBlockEventKind && native->Version < Version3)
+            {
+                _log(
+                    $"Ignoring a LeviLamina block event with size {native->Size} and version {native->Version}."
                 );
                 return;
             }
@@ -292,4 +316,11 @@ internal struct NativeEntityEvent
     public float ToZ;
     public float ToYaw;
     public float ToPitch;
+
+    // Version 3 additions, in declaration order at the tail of the version 2 record.
+    public NativeEntityStringView SourceItemType;
+    public NativeEntityStringView ResultItemType;
+    public int Direction;
+    public int SourceAmount;
+    public int ResultAmount;
 }

@@ -1,12 +1,17 @@
 using System.Numerics;
 using System.Text.Json;
 using Hosihikari.Extension.Abstractions;
+using ContractBlockCook = Hosihikari.Extension.Event.BlockCookEvent;
 using ContractBlockExplode = Hosihikari.Extension.Event.BlockExplodeEvent;
+using ContractBlockFace = Hosihikari.Extension.Event.BlockFace;
+using ContractBlockPistonExtend = Hosihikari.Extension.Event.BlockPistonExtendEvent;
+using ContractBlockPistonRetract = Hosihikari.Extension.Event.BlockPistonRetractEvent;
 using ContractEntityExplode = Hosihikari.Extension.Event.EntityExplodeEvent;
 using ContractEntityKnockback = Hosihikari.Extension.Event.EntityKnockbackEvent;
 using ContractEntityRemove = Hosihikari.Extension.Event.EntityRemoveEvent;
 using ContractEntitySpawn = Hosihikari.Extension.Event.EntitySpawnEvent;
 using ContractEntityTeleport = Hosihikari.Extension.Event.EntityTeleportEvent;
+using ContractLeavesDecay = Hosihikari.Extension.Event.LeavesDecayEvent;
 
 namespace Hosihikari.Extension.Event.LeviLamina;
 
@@ -18,8 +23,10 @@ namespace Hosihikari.Extension.Event.LeviLamina;
 /// supported; removal is observation-only and ignores the flag. Knockback records publish
 /// <c>EntityKnockbackEvent</c> with their source and vector snapshot; teleport records publish
 /// <c>EntityTeleportEvent</c> and a replacement destination is written back for the shim to
-/// apply. Unknown kinds are logged and ignored. Every failure is logged and swallowed with the
-/// cancel decision reset to allow, so no exception crosses the native boundary.
+/// apply. Cook, piston and leaves-decay records publish their block contracts; the piston
+/// direction is already a contract face value. Unknown kinds are logged and ignored. Every
+/// failure is logged and swallowed with the cancel decision reset to allow, so no exception
+/// crosses the native boundary.
 /// </remarks>
 internal sealed class LeviLaminaEntityService
 {
@@ -122,6 +129,18 @@ internal sealed class LeviLaminaEntityService
                     break;
                 case LeviLaminaEntityKind.EntityTeleport:
                     PublishTeleport(record);
+                    break;
+                case LeviLaminaEntityKind.BlockCook:
+                    PublishBlockCook(record);
+                    break;
+                case LeviLaminaEntityKind.BlockPistonExtend:
+                    PublishBlockPistonExtend(record);
+                    break;
+                case LeviLaminaEntityKind.BlockPistonRetract:
+                    PublishBlockPistonRetract(record);
+                    break;
+                case LeviLaminaEntityKind.LeavesDecay:
+                    PublishLeavesDecay(record);
                     break;
                 default:
                     _log($"An unknown LeviLamina entity event kind was received: {record.Kind}.");
@@ -257,6 +276,83 @@ internal sealed class LeviLaminaEntityService
             record.Cancel = true;
         }
     }
+
+    private void PublishBlockCook(LeviLaminaEntityRecord record)
+    {
+        var contract = new ContractBlockCook(
+            record.World,
+            record.X,
+            record.Y,
+            record.Z,
+            record.BlockType,
+            ReadBlockStates(record.BlockStates),
+            record.SourceItemType,
+            record.SourceAmount,
+            record.ResultItemType,
+            record.ResultAmount
+        );
+        _bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            record.Cancel = true;
+        }
+    }
+
+    private void PublishBlockPistonExtend(LeviLaminaEntityRecord record)
+    {
+        var contract = new ContractBlockPistonExtend(
+            record.World,
+            record.X,
+            record.Y,
+            record.Z,
+            record.BlockType,
+            MapFace(record.Direction),
+            ReadBlockStates(record.BlockStates)
+        );
+        _bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            record.Cancel = true;
+        }
+    }
+
+    private void PublishBlockPistonRetract(LeviLaminaEntityRecord record)
+    {
+        var contract = new ContractBlockPistonRetract(
+            record.World,
+            record.X,
+            record.Y,
+            record.Z,
+            record.BlockType,
+            MapFace(record.Direction),
+            ReadBlockStates(record.BlockStates)
+        );
+        _bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            record.Cancel = true;
+        }
+    }
+
+    private void PublishLeavesDecay(LeviLaminaEntityRecord record)
+    {
+        var contract = new ContractLeavesDecay(
+            record.World,
+            record.X,
+            record.Y,
+            record.Z,
+            record.BlockType,
+            ReadBlockStates(record.BlockStates)
+        );
+        _bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            record.Cancel = true;
+        }
+    }
+
+    private static ContractBlockFace MapFace(int face) =>
+        face is >= -1 and <= 5 ? (ContractBlockFace)face : ContractBlockFace.Unknown;
 
     private IReadOnlyDictionary<string, object>? ReadBlockStates(string? json)
     {

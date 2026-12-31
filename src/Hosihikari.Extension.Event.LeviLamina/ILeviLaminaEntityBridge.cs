@@ -9,6 +9,10 @@ internal enum LeviLaminaEntityKind
     BlockExplode = 13,
     EntityKnockback = 14,
     EntityTeleport = 15,
+    BlockCook = 16,
+    BlockPistonExtend = 17,
+    BlockPistonRetract = 18,
+    LeavesDecay = 19,
 }
 
 /// <summary>One entity or explosion record the LeviLamina shim hands to the adapter.</summary>
@@ -17,8 +21,11 @@ internal enum LeviLaminaEntityKind
 /// managed strings while the callback runs. Setting <see cref="Cancel"/> asks the shim to cancel
 /// the native action where the hook supports it; removal ignores the flag. The source, knockback
 /// and location fields come from the version 2 record tail and stay at their defaults for
-/// version 1 records. A teleport's <see cref="ToX"/> and related destination fields are copied
-/// back to the native record by the bridge when a handler replaces the destination.
+/// version 1 records. The cook item snapshots and piston direction come from the version 3 tail
+/// and stay at their defaults for version 1 and 2 records. A teleport's <see cref="ToX"/> and
+/// related destination fields are copied back to the native record by the bridge when a handler
+/// replaces the destination. The piston direction is the contract block-face value and is not
+/// inverted by the adapter.
 /// </remarks>
 internal sealed class LeviLaminaEntityRecord
 {
@@ -96,6 +103,23 @@ internal sealed class LeviLaminaEntityRecord
 
     /// <summary>The teleport destination pitch in degrees; a replacement is written back to the shim.</summary>
     public float ToPitch { get; set; }
+
+    /// <summary>The cook source item's identifier, or empty when absent, from the version 3 tail.</summary>
+    public string SourceItemType { get; init; } = string.Empty;
+
+    /// <summary>The cook result item's identifier, or empty when absent, from the version 3 tail.</summary>
+    public string ResultItemType { get; init; } = string.Empty;
+
+    /// <summary>
+    /// The piston's contract block-face direction, from the version 3 tail; <c>-1</c> when unknown.
+    /// </summary>
+    public int Direction { get; init; } = -1;
+
+    /// <summary>The cook source stack amount, from the version 3 tail.</summary>
+    public int SourceAmount { get; init; }
+
+    /// <summary>The cook result stack amount, from the version 3 tail.</summary>
+    public int ResultAmount { get; init; }
 
     /// <summary>Whether the native action should be cancelled.</summary>
     public bool Cancel { get; set; }

@@ -19,6 +19,10 @@ internal enum BedrockEventKind
     BlockExplode = 13,
     EntityKnockback = 14,
     EntityTeleport = 15,
+    BlockCook = 16,
+    BlockPistonExtend = 17,
+    BlockPistonRetract = 18,
+    LeavesDecay = 19,
 }
 
 /// <summary>What the shim should do with the native handler call.</summary>
@@ -85,6 +89,24 @@ internal sealed class BedrockEvent
 
     /// <summary>The block states as a JSON object, for block, block interaction and block explosion events.</summary>
     public string BlockStates { get; init; } = string.Empty;
+
+    /// <summary>The cook source item identifier, for block cook events on version 9 shims; empty when absent.</summary>
+    public string SourceItemType { get; init; } = string.Empty;
+
+    /// <summary>The cook result item identifier, for block cook events on version 9 shims; empty when absent.</summary>
+    public string ResultItemType { get; init; } = string.Empty;
+
+    /// <summary>
+    /// The piston's contract block-face direction, for piston events on version 9 shims;
+    /// <c>-1</c> when unknown.
+    /// </summary>
+    public int Direction { get; init; } = -1;
+
+    /// <summary>The cook source stack amount, for block cook events on version 9 shims.</summary>
+    public int SourceAmount { get; init; }
+
+    /// <summary>The cook result stack amount, for block cook events on version 9 shims.</summary>
+    public int ResultAmount { get; init; }
 
     /// <summary>The item's identifier, for block break/place (the held item), drop and pickup events, and player interaction.</summary>
     public string ItemType { get; init; } = string.Empty;

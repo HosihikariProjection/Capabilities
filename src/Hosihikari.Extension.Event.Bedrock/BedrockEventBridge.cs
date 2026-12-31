@@ -46,6 +46,11 @@ namespace Hosihikari.Extension.Event.Bedrock;
 /// record for knockback and teleport kinds (14-15). Older shims keep writing their earlier
 /// versions for the older kinds; the new kinds require version 8 and the 576-byte record.
 /// </para>
+/// <para>
+/// Version 9 appends the cook item snapshots and piston direction after the version 8 record for
+/// cook, piston and leaves-decay kinds (16-19). Older shims keep writing their earlier versions
+/// for the older kinds; the new kinds require version 9 and the 624-byte record.
+/// </para>
 /// </remarks>
 internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
 {
@@ -56,7 +61,7 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
     private const string DetachExport = "hosihikari_bedrock_event_detach";
     private const string LastErrorExport = "hosihikari_bedrock_event_last_error";
 
-    private const uint EventVersion = 8;
+    private const uint EventVersion = 9;
     private const uint Version1Size = 96;
     private const uint Version2Size = 280;
     private const uint Version3Size = 304;
@@ -65,6 +70,7 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
     private const uint Version6Size = 488;
     private const uint Version7Size = 496;
     private const uint Version8Size = 576;
+    private const uint Version9Size = 624;
 
     private readonly nint _library;
     private readonly Action<string> _log;
@@ -233,6 +239,12 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                 return;
             }
 
+            var hasBlockEventTail = native->Version >= 9;
+            if (hasBlockEventTail && native->Size < Version9Size)
+            {
+                return;
+            }
+
             var sink = _sink;
             if (sink is null)
             {
@@ -254,6 +266,17 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
             var isActionEvent =
                 kind is BedrockEventKind.EntityKnockback or BedrockEventKind.EntityTeleport;
             if (isActionEvent && !hasActionTail)
+            {
+                return;
+            }
+
+            var isBlockEvent =
+                kind
+                is BedrockEventKind.BlockCook
+                    or BedrockEventKind.BlockPistonExtend
+                    or BedrockEventKind.BlockPistonRetract
+                    or BedrockEventKind.LeavesDecay;
+            if (isBlockEvent && !hasBlockEventTail)
             {
                 return;
             }
@@ -325,6 +348,11 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
             var toZ = 0f;
             var toYaw = 0f;
             var toPitch = 0f;
+            var sourceItemType = string.Empty;
+            var resultItemType = string.Empty;
+            var direction = -1;
+            var sourceAmount = 0;
+            var resultAmount = 0;
             if (hasAppended)
             {
                 switch (kind)
@@ -477,6 +505,36 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                         toYaw = native->ToYaw;
                         toPitch = native->ToPitch;
                         break;
+                    case BedrockEventKind.BlockCook:
+                        world = Decode(native->World);
+                        x = native->X;
+                        y = native->Y;
+                        z = native->Z;
+                        blockType = Decode(native->BlockType);
+                        blockStates = Decode(native->BlockStates);
+                        sourceItemType = Decode(native->SourceItemType);
+                        resultItemType = Decode(native->ResultItemType);
+                        sourceAmount = native->SourceAmount;
+                        resultAmount = native->ResultAmount;
+                        break;
+                    case BedrockEventKind.BlockPistonExtend:
+                    case BedrockEventKind.BlockPistonRetract:
+                        world = Decode(native->World);
+                        x = native->X;
+                        y = native->Y;
+                        z = native->Z;
+                        blockType = Decode(native->BlockType);
+                        blockStates = Decode(native->BlockStates);
+                        direction = native->Direction;
+                        break;
+                    case BedrockEventKind.LeavesDecay:
+                        world = Decode(native->World);
+                        x = native->X;
+                        y = native->Y;
+                        z = native->Z;
+                        blockType = Decode(native->BlockType);
+                        blockStates = Decode(native->BlockStates);
+                        break;
                 }
             }
 
@@ -497,6 +555,11 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                 Z = z,
                 BlockType = blockType,
                 BlockStates = blockStates,
+                SourceItemType = sourceItemType,
+                ResultItemType = resultItemType,
+                Direction = direction,
+                SourceAmount = sourceAmount,
+                ResultAmount = resultAmount,
                 ItemType = itemType,
                 Amount = amount,
                 ItemData = itemData,
@@ -560,7 +623,11 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                     or BedrockEventKind.EntityExplode
                     or BedrockEventKind.BlockExplode
                     or BedrockEventKind.EntityKnockback
-                    or BedrockEventKind.EntityTeleport;
+                    or BedrockEventKind.EntityTeleport
+                    or BedrockEventKind.BlockCook
+                    or BedrockEventKind.BlockPistonExtend
+                    or BedrockEventKind.BlockPistonRetract
+                    or BedrockEventKind.LeavesDecay;
             if (kind == BedrockEventKind.EntityTeleport)
             {
                 native->ToX = decoded.ToX;
@@ -724,4 +791,11 @@ internal struct NativeEvent
     public float ToZ;
     public float ToYaw;
     public float ToPitch;
+
+    // Version 9 additions, in declaration order at the tail of the version 8 record.
+    public NativeStringView SourceItemType;
+    public NativeStringView ResultItemType;
+    public int Direction;
+    public int SourceAmount;
+    public int ResultAmount;
 }

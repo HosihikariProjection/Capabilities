@@ -6,7 +6,8 @@ namespace Hosihikari.Extension.Event.Bedrock;
 /// <summary>The event capability over the self-hosted carrier's hooks.</summary>
 /// <remarks>
 /// join, leave, chat, block, interaction, command, death, drop, pickup, entity spawn/remove,
-/// explosion, knockback and teleport events publish the matching contracts; cancellable
+/// explosion, knockback, teleport, block cook, piston and leaves-decay events publish the
+/// matching contracts; cancellable
 /// contracts write the shim's cancel action back, and chat and command replacements travel
 /// through the shim's rewrite buffer. A replaced teleport destination is written back to the
 /// shim's teleport coordinates. Drop and pickup carry the item metadata and slot hint the bridge
@@ -138,6 +139,18 @@ internal sealed class BedrockEventService
                     break;
                 case BedrockEventKind.EntityTeleport:
                     DispatchEntityTeleport(source);
+                    break;
+                case BedrockEventKind.BlockCook:
+                    DispatchBlockCook(source);
+                    break;
+                case BedrockEventKind.BlockPistonExtend:
+                    DispatchBlockPistonExtend(source);
+                    break;
+                case BedrockEventKind.BlockPistonRetract:
+                    DispatchBlockPistonRetract(source);
+                    break;
+                case BedrockEventKind.LeavesDecay:
+                    DispatchLeavesDecay(source);
                     break;
                 default:
                     _log($"An unknown event kind was received: {(int)source.Kind}.");
@@ -439,6 +452,80 @@ internal sealed class BedrockEventService
     private void DispatchBlockExplode(BedrockEvent source)
     {
         var contract = new BlockExplodeEvent(
+            source.World,
+            source.X,
+            source.Y,
+            source.Z,
+            source.BlockType,
+            ReadBlockStates(source.BlockStates)
+        );
+        _bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            source.Cancelled = true;
+        }
+    }
+
+    private void DispatchBlockCook(BedrockEvent source)
+    {
+        var contract = new BlockCookEvent(
+            source.World,
+            source.X,
+            source.Y,
+            source.Z,
+            source.BlockType,
+            ReadBlockStates(source.BlockStates),
+            source.SourceItemType,
+            source.SourceAmount,
+            source.ResultItemType,
+            source.ResultAmount
+        );
+        _bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            source.Cancelled = true;
+        }
+    }
+
+    private void DispatchBlockPistonExtend(BedrockEvent source)
+    {
+        var contract = new BlockPistonExtendEvent(
+            source.World,
+            source.X,
+            source.Y,
+            source.Z,
+            source.BlockType,
+            MapFace(source.Direction),
+            ReadBlockStates(source.BlockStates)
+        );
+        _bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            source.Cancelled = true;
+        }
+    }
+
+    private void DispatchBlockPistonRetract(BedrockEvent source)
+    {
+        var contract = new BlockPistonRetractEvent(
+            source.World,
+            source.X,
+            source.Y,
+            source.Z,
+            source.BlockType,
+            MapFace(source.Direction),
+            ReadBlockStates(source.BlockStates)
+        );
+        _bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            source.Cancelled = true;
+        }
+    }
+
+    private void DispatchLeavesDecay(BedrockEvent source)
+    {
+        var contract = new LeavesDecayEvent(
             source.World,
             source.X,
             source.Y,

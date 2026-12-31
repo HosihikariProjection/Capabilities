@@ -2865,8 +2865,8 @@ Check(
 
 // LeviLamina entity hooks: record layout, decision write-back and service mapping.
 Check(
-    "the LeviLamina entity record is 192 bytes",
-    Marshal.SizeOf<NativeEntityEvent>() == 192
+    "the LeviLamina entity record is 240 bytes",
+    Marshal.SizeOf<NativeEntityEvent>() == 240
         && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.Size)) == 0
         && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.Version)) == 4
         && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.Kind)) == 8
@@ -2899,6 +2899,14 @@ Check(
         && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.ToZ)) == 176
         && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.ToYaw)) == 180
         && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.ToPitch)) == 184
+);
+Check(
+    "the LeviLamina entity v3 fields start at offset 192",
+    Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.SourceItemType)) == 192
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.ResultItemType)) == 208
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.Direction)) == 224
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.SourceAmount)) == 228
+        && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.ResultAmount)) == 232
 );
 unsafe
 {
@@ -3047,6 +3055,95 @@ unsafe
                 && actionOut[0].ToYaw == 45.0f
                 && actionOut[0].ToPitch == 15.0f
                 && actionOut[0].SourceEntityId == 17
+        );
+        Check(
+            "a LeviLamina v2 record defaults the v3 block fields",
+            decodedAction is
+            {
+                SourceItemType: "",
+                ResultItemType: "",
+                Direction: -1,
+                SourceAmount: 0,
+                ResultAmount: 0,
+            }
+        );
+    }
+
+    var cookSourceText = Encoding.UTF8.GetBytes("minecraft:beef");
+    var cookResultText = Encoding.UTF8.GetBytes("minecraft:cooked_beef");
+    var campfireText = Encoding.UTF8.GetBytes("minecraft:campfire");
+    var campfireStatesText = Encoding.UTF8.GetBytes(
+        "{\"extinguished\":false,\"minecraft:cardinal_direction\":\"south\"}"
+    );
+    fixed (byte* cookSourcePointer = cookSourceText)
+    fixed (byte* cookResultPointer = cookResultText)
+    fixed (byte* campfirePointer = campfireText)
+    fixed (byte* campfireStatesPointer = campfireStatesText)
+    {
+        var nativeCook = new NativeEntityEvent
+        {
+            Size = 240,
+            Version = 3,
+            Kind = (int)LeviLaminaEntityKind.BlockCook,
+            X = -86,
+            Y = 101,
+            Z = 12,
+            World = new NativeEntityStringView(),
+            EntityType = new NativeEntityStringView(),
+            BlockType = new NativeEntityStringView
+            {
+                Data = (nint)campfirePointer,
+                Size = (nuint)campfireText.Length,
+            },
+            BlockStates = new NativeEntityStringView
+            {
+                Data = (nint)campfireStatesPointer,
+                Size = (nuint)campfireStatesText.Length,
+            },
+            SourceItemType = new NativeEntityStringView
+            {
+                Data = (nint)cookSourcePointer,
+                Size = (nuint)cookSourceText.Length,
+            },
+            ResultItemType = new NativeEntityStringView
+            {
+                Data = (nint)cookResultPointer,
+                Size = (nuint)cookResultText.Length,
+            },
+            Direction = 5,
+            SourceAmount = 1,
+            ResultAmount = 2,
+        };
+        var decodedCook = LeviLaminaEntityBridge.Decode(nativeCook);
+        Check(
+            "the LeviLamina entity v3 record decodes cook snapshots and direction",
+            decodedCook is
+            {
+                Kind: (int)LeviLaminaEntityKind.BlockCook,
+                X: -86,
+                Y: 101,
+                Z: 12,
+                BlockType: "minecraft:campfire",
+                BlockStates: "{\"extinguished\":false,\"minecraft:cardinal_direction\":\"south\"}",
+                SourceItemType: "minecraft:beef",
+                ResultItemType: "minecraft:cooked_beef",
+                Direction: 5,
+                SourceAmount: 1,
+                ResultAmount: 2,
+                Cancel: false,
+            }
+        );
+        decodedCook.Cancel = true;
+        var cookOut = stackalloc NativeEntityEvent[1];
+        cookOut[0] = nativeCook;
+        LeviLaminaEntityBridge.WriteDecision(cookOut, decodedCook);
+        Check(
+            "a LeviLamina v3 decision writes cancel without changing the tail",
+            cookOut[0].Cancel == 1
+                && cookOut[0].Direction == 5
+                && cookOut[0].SourceAmount == 1
+                && cookOut[0].ResultAmount == 2
+                && cookOut[0].SourceItemType.Size == (nuint)cookSourceText.Length
         );
     }
 }
@@ -3341,6 +3438,191 @@ using (llEntityBus.Subscribe<EntitySpawnEvent>(contract => contract.Cancel()))
     };
     llEntityBridge.Emit(llCancelledSpawn);
     Check("a cancelled LeviLamina spawn record writes cancel back", llCancelledSpawn.Cancel);
+}
+var llBlockCookRecord = new LeviLaminaEntityRecord
+{
+    Kind = (int)LeviLaminaEntityKind.BlockCook,
+    World = "Overworld",
+    X = -86,
+    Y = 101,
+    Z = 12,
+    BlockType = "minecraft:campfire",
+    BlockStates = "{\"extinguished\":false}",
+    SourceItemType = "minecraft:beef",
+    SourceAmount = 1,
+    ResultItemType = "minecraft:cooked_beef",
+    ResultAmount = 1,
+};
+llEntityBridge.Emit(llBlockCookRecord);
+var llBlockCookEvent = llEntityBus.Published.OfType<BlockCookEvent>().Last();
+Check(
+    "a LeviLamina block cook publishes the source and result snapshots",
+    llBlockCookEvent is
+    {
+        World: "Overworld",
+        X: -86,
+        Y: 101,
+        Z: 12,
+        BlockType: "minecraft:campfire",
+        SourceItemType: "minecraft:beef",
+        SourceAmount: 1,
+        ResultItemType: "minecraft:cooked_beef",
+        ResultAmount: 1,
+    }
+        && llBlockCookEvent.BlockStates.Count == 1
+        && llBlockCookEvent.BlockStates["extinguished"] is false
+        && llBlockCookEvent.BlockStatesJson == "{\"extinguished\":false}"
+        && !llBlockCookRecord.Cancel
+);
+using (llEntityBus.Subscribe<BlockCookEvent>(contract => contract.Cancel()))
+{
+    var llCancelledCook = new LeviLaminaEntityRecord
+    {
+        Kind = (int)LeviLaminaEntityKind.BlockCook,
+        World = "Overworld",
+        BlockType = "minecraft:campfire",
+    };
+    llEntityBridge.Emit(llCancelledCook);
+    Check("a cancelled LeviLamina block cook writes cancel back", llCancelledCook.Cancel);
+}
+var llPistonExtendRecord = new LeviLaminaEntityRecord
+{
+    Kind = (int)LeviLaminaEntityKind.BlockPistonExtend,
+    World = "Overworld",
+    X = -90,
+    Y = 101,
+    Z = 6,
+    BlockType = "minecraft:sticky_piston",
+    BlockStates = "{\"facing_direction\":4}",
+    Direction = (int)BlockFace.East,
+};
+llEntityBridge.Emit(llPistonExtendRecord);
+var llPistonExtendEvent = llEntityBus.Published.OfType<BlockPistonExtendEvent>().Last();
+Check(
+    "a LeviLamina piston extend publishes the block and direction",
+    llPistonExtendEvent is
+    {
+        World: "Overworld",
+        X: -90,
+        Y: 101,
+        Z: 6,
+        BlockType: "minecraft:sticky_piston",
+        Direction: BlockFace.East,
+    }
+        && llPistonExtendEvent.BlockStates.Count == 1
+        && llPistonExtendEvent.BlockStates["facing_direction"] is 4
+        && !llPistonExtendRecord.Cancel
+);
+using (llEntityBus.Subscribe<BlockPistonExtendEvent>(contract => contract.Cancel()))
+{
+    var llCancelledPistonExtend = new LeviLaminaEntityRecord
+    {
+        Kind = (int)LeviLaminaEntityKind.BlockPistonExtend,
+        World = "Overworld",
+        BlockType = "minecraft:piston",
+    };
+    llEntityBridge.Emit(llCancelledPistonExtend);
+    Check(
+        "a cancelled LeviLamina piston extend writes cancel back",
+        llCancelledPistonExtend.Cancel
+    );
+}
+var llPistonRetractRecord = new LeviLaminaEntityRecord
+{
+    Kind = (int)LeviLaminaEntityKind.BlockPistonRetract,
+    World = "Overworld",
+    X = -90,
+    Y = 101,
+    Z = 6,
+    BlockType = "minecraft:sticky_piston",
+    BlockStates = "{\"facing_direction\":4}",
+    Direction = (int)BlockFace.West,
+};
+llEntityBridge.Emit(llPistonRetractRecord);
+var llPistonRetractEvent = llEntityBus.Published.OfType<BlockPistonRetractEvent>().Last();
+Check(
+    "a LeviLamina piston retract publishes the block and opposite direction",
+    llPistonRetractEvent is
+    {
+        World: "Overworld",
+        X: -90,
+        Y: 101,
+        Z: 6,
+        BlockType: "minecraft:sticky_piston",
+        Direction: BlockFace.West,
+    }
+        && llPistonRetractEvent.BlockStates.Count == 1
+        && !llPistonRetractRecord.Cancel
+);
+using (llEntityBus.Subscribe<BlockPistonRetractEvent>(contract => contract.Cancel()))
+{
+    var llCancelledPistonRetract = new LeviLaminaEntityRecord
+    {
+        Kind = (int)LeviLaminaEntityKind.BlockPistonRetract,
+        World = "Overworld",
+        BlockType = "minecraft:sticky_piston",
+    };
+    llEntityBridge.Emit(llCancelledPistonRetract);
+    Check(
+        "a cancelled LeviLamina piston retract writes cancel back",
+        llCancelledPistonRetract.Cancel
+    );
+}
+var llUnknownDirectionRecord = new LeviLaminaEntityRecord
+{
+    Kind = (int)LeviLaminaEntityKind.BlockPistonExtend,
+    World = "Overworld",
+    BlockType = "minecraft:piston",
+    Direction = 99,
+};
+llEntityBridge.Emit(llUnknownDirectionRecord);
+Check(
+    "an out-of-range LeviLamina piston direction falls back to unknown",
+    llEntityBus.Published.OfType<BlockPistonExtendEvent>().Last().Direction
+        == BlockFace.Unknown
+);
+var llLeavesDecayRecord = new LeviLaminaEntityRecord
+{
+    Kind = (int)LeviLaminaEntityKind.LeavesDecay,
+    World = "Overworld",
+    X = -84,
+    Y = 101,
+    Z = 4,
+    BlockType = "minecraft:oak_leaves",
+    BlockStates = "{\"persistent_bit\":false,\"update_bit\":true}",
+};
+llEntityBridge.Emit(llLeavesDecayRecord);
+var llLeavesDecayEvent = llEntityBus.Published.OfType<LeavesDecayEvent>().Last();
+Check(
+    "a LeviLamina leaves decay publishes the block snapshot",
+    llLeavesDecayEvent is
+    {
+        World: "Overworld",
+        X: -84,
+        Y: 101,
+        Z: 4,
+        BlockType: "minecraft:oak_leaves",
+    }
+        && llLeavesDecayEvent.BlockStates.Count == 2
+        && llLeavesDecayEvent.BlockStates["persistent_bit"] is false
+        && llLeavesDecayEvent.BlockStates["update_bit"] is true
+        && llLeavesDecayEvent.BlockStatesJson
+            == "{\"persistent_bit\":false,\"update_bit\":true}"
+        && !llLeavesDecayRecord.Cancel
+);
+using (llEntityBus.Subscribe<LeavesDecayEvent>(contract => contract.Cancel()))
+{
+    var llCancelledLeavesDecay = new LeviLaminaEntityRecord
+    {
+        Kind = (int)LeviLaminaEntityKind.LeavesDecay,
+        World = "Overworld",
+        BlockType = "minecraft:oak_leaves",
+    };
+    llEntityBridge.Emit(llCancelledLeavesDecay);
+    Check(
+        "a cancelled LeviLamina leaves decay writes cancel back",
+        llCancelledLeavesDecay.Cancel
+    );
 }
 var throwingEntityBus = new ThrowingEventBus();
 var throwingEntityBridge = new FakeLeviLaminaEntityBridge();
@@ -4701,7 +4983,7 @@ Check(
     }
 
     // Version 5 record layout and payload helpers.
-    Check("the Bedrock event record is 576 bytes", Marshal.SizeOf<NativeEvent>() == 576);
+    Check("the Bedrock event record is 624 bytes", Marshal.SizeOf<NativeEvent>() == 624);
     Check(
         "the Bedrock event v2 fields start at offset 96",
         Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.Killer)).ToInt32() == 96
@@ -4776,6 +5058,14 @@ Check(
             && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.ToZ)).ToInt32() == 560
             && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.ToYaw)).ToInt32() == 564
             && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.ToPitch)).ToInt32() == 568
+    );
+    Check(
+        "the Bedrock event v9 fields start at offset 576",
+        Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.SourceItemType)).ToInt32() == 576
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.ResultItemType)).ToInt32() == 592
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.Direction)).ToInt32() == 608
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.SourceAmount)).ToInt32() == 612
+            && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.ResultAmount)).ToInt32() == 616
     );
     Check(
         "Bedrock block states parse bool/string/int values",
@@ -5742,6 +6032,183 @@ Check(
         };
         eventBridge.Emit(cancelledTeleport);
         Check("a cancelled entity teleport is written back", cancelledTeleport.Cancelled);
+    }
+
+    // Block cook, piston and leaves-decay events: snapshots, direction and cancel.
+    var bedrockBlockCookEvent = new BedrockEvent
+    {
+        Kind = BedrockEventKind.BlockCook,
+        World = "Overworld",
+        X = -86,
+        Y = 101,
+        Z = 12,
+        BlockType = "minecraft:campfire",
+        BlockStates = "{\"extinguished\":false}",
+        SourceItemType = "minecraft:beef",
+        SourceAmount = 1,
+        ResultItemType = "minecraft:cooked_beef",
+        ResultAmount = 1,
+    };
+    eventBridge.Emit(bedrockBlockCookEvent);
+    var bedrockBlockCookPublished = eventBus.Published.OfType<BlockCookEvent>().Last();
+    Check(
+        "a block cook publishes the source and result snapshots",
+        bedrockBlockCookPublished is
+        {
+            World: "Overworld",
+            X: -86,
+            Y: 101,
+            Z: 12,
+            BlockType: "minecraft:campfire",
+            SourceItemType: "minecraft:beef",
+            SourceAmount: 1,
+            ResultItemType: "minecraft:cooked_beef",
+            ResultAmount: 1,
+        }
+            && bedrockBlockCookPublished.BlockStates.Count == 1
+            && bedrockBlockCookPublished.BlockStates["extinguished"] is false
+            && bedrockBlockCookPublished.BlockStatesJson == "{\"extinguished\":false}"
+            && !bedrockBlockCookEvent.Cancelled
+    );
+    using (eventBus.Subscribe<BlockCookEvent>(contract => contract.Cancel()))
+    {
+        var cancelledCook = new BedrockEvent
+        {
+            Kind = BedrockEventKind.BlockCook,
+            World = "Overworld",
+            BlockType = "minecraft:campfire",
+        };
+        eventBridge.Emit(cancelledCook);
+        Check("a cancelled block cook is written back", cancelledCook.Cancelled);
+    }
+    var bedrockPistonExtendEvent = new BedrockEvent
+    {
+        Kind = BedrockEventKind.BlockPistonExtend,
+        World = "Overworld",
+        X = -90,
+        Y = 101,
+        Z = 6,
+        BlockType = "minecraft:sticky_piston",
+        BlockStates = "{\"facing_direction\":4}",
+        Direction = (int)BlockFace.East,
+    };
+    eventBridge.Emit(bedrockPistonExtendEvent);
+    var bedrockPistonExtendPublished = eventBus.Published.OfType<BlockPistonExtendEvent>().Last();
+    Check(
+        "a block piston extend publishes the block and direction",
+        bedrockPistonExtendPublished is
+        {
+            World: "Overworld",
+            X: -90,
+            Y: 101,
+            Z: 6,
+            BlockType: "minecraft:sticky_piston",
+            Direction: BlockFace.East,
+        }
+            && bedrockPistonExtendPublished.BlockStates.Count == 1
+            && bedrockPistonExtendPublished.BlockStates["facing_direction"] is 4
+            && !bedrockPistonExtendEvent.Cancelled
+    );
+    using (eventBus.Subscribe<BlockPistonExtendEvent>(contract => contract.Cancel()))
+    {
+        var cancelledPistonExtend = new BedrockEvent
+        {
+            Kind = BedrockEventKind.BlockPistonExtend,
+            World = "Overworld",
+            BlockType = "minecraft:piston",
+        };
+        eventBridge.Emit(cancelledPistonExtend);
+        Check("a cancelled block piston extend is written back", cancelledPistonExtend.Cancelled);
+    }
+    var bedrockPistonRetractEvent = new BedrockEvent
+    {
+        Kind = BedrockEventKind.BlockPistonRetract,
+        World = "Overworld",
+        X = -90,
+        Y = 101,
+        Z = 6,
+        BlockType = "minecraft:sticky_piston",
+        BlockStates = "{\"facing_direction\":4}",
+        Direction = (int)BlockFace.West,
+    };
+    eventBridge.Emit(bedrockPistonRetractEvent);
+    var bedrockPistonRetractPublished = eventBus.Published.OfType<BlockPistonRetractEvent>().Last();
+    Check(
+        "a block piston retract publishes the block and opposite direction",
+        bedrockPistonRetractPublished is
+        {
+            World: "Overworld",
+            X: -90,
+            Y: 101,
+            Z: 6,
+            BlockType: "minecraft:sticky_piston",
+            Direction: BlockFace.West,
+        }
+            && bedrockPistonRetractPublished.BlockStates.Count == 1
+            && !bedrockPistonRetractEvent.Cancelled
+    );
+    using (eventBus.Subscribe<BlockPistonRetractEvent>(contract => contract.Cancel()))
+    {
+        var cancelledPistonRetract = new BedrockEvent
+        {
+            Kind = BedrockEventKind.BlockPistonRetract,
+            World = "Overworld",
+            BlockType = "minecraft:sticky_piston",
+        };
+        eventBridge.Emit(cancelledPistonRetract);
+        Check("a cancelled block piston retract is written back", cancelledPistonRetract.Cancelled);
+    }
+    var bedrockUnknownDirection = new BedrockEvent
+    {
+        Kind = BedrockEventKind.BlockPistonExtend,
+        World = "Overworld",
+        BlockType = "minecraft:piston",
+        Direction = 99,
+    };
+    eventBridge.Emit(bedrockUnknownDirection);
+    Check(
+        "an out-of-range Bedrock piston direction falls back to unknown",
+        eventBus.Published.OfType<BlockPistonExtendEvent>().Last().Direction == BlockFace.Unknown
+    );
+    var bedrockLeavesDecayEvent = new BedrockEvent
+    {
+        Kind = BedrockEventKind.LeavesDecay,
+        World = "Overworld",
+        X = -84,
+        Y = 101,
+        Z = 4,
+        BlockType = "minecraft:oak_leaves",
+        BlockStates = "{\"persistent_bit\":false,\"update_bit\":true}",
+    };
+    eventBridge.Emit(bedrockLeavesDecayEvent);
+    var bedrockLeavesDecayPublished = eventBus.Published.OfType<LeavesDecayEvent>().Last();
+    Check(
+        "a leaves decay publishes the block snapshot",
+        bedrockLeavesDecayPublished is
+        {
+            World: "Overworld",
+            X: -84,
+            Y: 101,
+            Z: 4,
+            BlockType: "minecraft:oak_leaves",
+        }
+            && bedrockLeavesDecayPublished.BlockStates.Count == 2
+            && bedrockLeavesDecayPublished.BlockStates["persistent_bit"] is false
+            && bedrockLeavesDecayPublished.BlockStates["update_bit"] is true
+            && bedrockLeavesDecayPublished.BlockStatesJson
+                == "{\"persistent_bit\":false,\"update_bit\":true}"
+            && !bedrockLeavesDecayEvent.Cancelled
+    );
+    using (eventBus.Subscribe<LeavesDecayEvent>(contract => contract.Cancel()))
+    {
+        var cancelledLeavesDecay = new BedrockEvent
+        {
+            Kind = BedrockEventKind.LeavesDecay,
+            World = "Overworld",
+            BlockType = "minecraft:oak_leaves",
+        };
+        eventBridge.Emit(cancelledLeavesDecay);
+        Check("a cancelled leaves decay is written back", cancelledLeavesDecay.Cancelled);
     }
 
     // A throwing subscriber does not stop the others (the bus contract isolates handlers).
