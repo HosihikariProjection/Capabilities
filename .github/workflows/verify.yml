@@ -39,7 +39,7 @@ jobs:
         with:
           repository: HosihikariProjection/LeviLaminaBinding
           path: Binding.LeviLamina
-          ref: 5a1403fa483da3efc7dd91225332cee5e87d9b88
+          ref: 3df86b700d9375126d3b6036371d9c389fe1b81b
 
       # The self-hosted line: the singular-named surface with the command director exports.
       - name: Bedrock Interop
@@ -47,7 +47,7 @@ jobs:
         with:
           repository: HosihikariProjection/BedrockBinding
           path: Binding.Bedrock
-          ref: 8749ea92f4403982aba8a450a7c8d2837aad6bb7
+          ref: a83de1298738201cf2d9c6a525d33beb084c6b34
 
       - name: Plugin Abstractions
         uses: actions/checkout@v4

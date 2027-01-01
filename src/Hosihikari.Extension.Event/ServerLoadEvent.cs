@@ -5,8 +5,9 @@ namespace Hosihikari.Extension.Event;
 /// <para>
 /// Observation-only. Endstone publishes this from its native <c>ServerLoadEvent</c> for both
 /// startup and reload. LeviLamina maps the loader's <c>ServerStartedEvent</c> to
-/// <see cref="ServerLoadType.Startup"/> only, because the loader exposes no reload event. The
-/// self-hosted Bedrock carrier does not publish this event yet.
+/// <see cref="ServerLoadType.Startup"/> only, because the loader exposes no reload event; it
+/// publishes on the first level tick after that event because the loader raises it before any
+/// mod is enabled. The self-hosted Bedrock carrier does not publish this event yet.
 /// </para>
 /// </remarks>
 public sealed class ServerLoadEvent : ExtensionEvent
