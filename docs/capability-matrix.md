@@ -458,7 +458,10 @@ or experience), `PlayerInteractEvent` (all four actions:
 block clicks carry the block snapshot, the clicked face and, for right-click-block, the
 block-local clicked position, while air clicks `HasBlock == false`, zero coordinates, empty
 type, empty states, an unknown face and no clicked position, and all four actions carry the held
-item reported by `item_type` (empty view when the main-hand stack is null or empty)), `PlayerCommandEvent` (player
+item reported by `item_type` (empty view when the main-hand stack is null or empty); a campfire
+right-click with raw beef is live-verified on 1.21.3.01 to publish `RightClickBlock` with
+`minecraft:campfire` and `minecraft:beef` once the `useItemOn` hooks model the hidden
+`InteractionResult` sret slot (BedrockBinding #75 `0ac9ff01a346ea34c9b65b9eaabddba13ee83c25`)), `PlayerCommandEvent` (player
 origins only, the raw `CommandContext.mCommand` line including arguments; other origins such as
 console or command blocks are forwarded without an event; a rewritten `Command` goes through the shim's rewrite buffer into
 `CommandContext.mCommand`, a cancel skips execution with
@@ -478,10 +481,12 @@ whose bool/string/int
 values are parsed into the sorted state map + JSON; malformed JSON logs and leaves the states
 empty. Cancellable contracts write `Cancel` back to the shim; chat and command replacements use
 the 4096-byte rewrite buffer and fall back to the original text when oversized or empty. Limits
-carried openly: the version 2 hooks and the version 3/v4/v5 payloads (including the
-`player_interact` `item_type` population, the block break/place `item_type` population, the
-version 4 place snapshots and the version 5 death payload) are contract-tested and layout-tested
-but not yet
+carried openly: the right-click-block `player_interact` hook and `item_type` population are
+live-verified on 1.21.3.01 (campfire click after the hidden `InteractionResult` sret slot was
+modeled in the `useItemOn` detours, BedrockBinding #75 `0ac9ff01a346ea34c9b65b9eaabddba13ee83c25`); the other version 2
+hooks (left-click/air interactions, block break/place, command, death, drop, pickup) and the
+version 3/v4/v5 payloads (including the block break/place `item_type` population, the version 4
+place snapshots and the version 5 death payload) are contract-tested and layout-tested but not yet
 runtime smoke-verified (the shipped smoke covers join/leave/chat); the version 3 tail fields are
 read only when a shim reports version 3 and a record of at least 304 bytes, so a version 2 shim
 keeps working with an unknown face, no clicked position and no held item, and a version 3 shim
@@ -596,8 +601,17 @@ replacement `gold_block`, and a cancelled `setblock` left `air`. Reload was not 
 runtime firing site), `ServerListPing`/`MapInitialize`/`PluginEnable`/`PluginDisable`/
 `PacketSend`/`PacketReceive`, and the LL/Bedrock native bridges for the M1.3d server/world events
 (entity_bridge v4 and event_bridge v10, pending generator). The M1.3b/c native bridges and LL
-M1.3d server events are live-probed as noted above; the Capabilities pins in `verify.yml` match
-HostingShim #122 (LL `3df86b70`, Bedrock `a83de129`). Proton slice 24's managed smoke on the formal payloads passed 30/0 on LeviLamina (knockback, teleport, cook, piston extend/retract, leaves decay, plus ServerLoad and ServerCommand) and 24 checks on self-hosted Bedrock with only the two BlockCook assertions failing because the bot's dropped beef did not feed the campfire (knockback, teleport, piston extend/retract and leaves decay all passed; generator's native probe still covers the v9 kind 16 hook, while this managed BlockCook end-to-end path stays unverified).
+M1.3d server events are live-probed as noted above; the Capabilities pins in `verify.yml` pin LL
+`3df86b70` and Bedrock `0ac9ff01a346ea34c9b65b9eaabddba13ee83c25` (BedrockBinding #75, the `useItemOn` sret fix).
+Proton slice 24's managed smoke on the formal payloads passed 30/0 on LeviLamina (knockback,
+teleport, cook, piston extend/retract, leaves decay, plus ServerLoad and ServerCommand). On
+self-hosted Bedrock the first run passed 24 checks with the two BlockCook assertions failing
+because the old cook-bot's clicks were ignored; the fixed cook-bot exposed a `useItemOn` crash
+(`0xC0000409` in `Block::isAir` via `gsl::details::terminate` because the detour omitted the
+hidden `InteractionResult` sret pointer in RDX), fixed in BedrockBinding #75
+`0ac9ff01a346ea34c9b65b9eaabddba13ee83c25`, after which the managed smoke passed 26/26 (knockback, teleport, cook
+normal/cancel with cancel write-back, piston extend/retract, leaves decay; evidence
+`Capabilities/artifacts/m13bc-bedrock-managed-*-postfix*` and Proton's `*-recheck*`).
 
 The fifth M1.3 batch adds `ServerListPingEvent` (cancellable; writable `Motd`, `NumPlayers`,
 `MaxPlayers`, `LevelName`, `MinecraftVersionNetwork` and `GameMode` written back when changed, with

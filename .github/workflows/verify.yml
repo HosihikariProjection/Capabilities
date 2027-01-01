@@ -47,7 +47,7 @@ jobs:
         with:
           repository: HosihikariProjection/BedrockBinding
           path: Binding.Bedrock
-          ref: a83de1298738201cf2d9c6a525d33beb084c6b34
+          ref: 0ac9ff01a346ea34c9b65b9eaabddba13ee83c25
 
       - name: Plugin Abstractions
         uses: actions/checkout@v4
