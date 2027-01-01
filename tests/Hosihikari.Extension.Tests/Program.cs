@@ -3053,6 +3053,18 @@ unsafe
             && LeviLaminaEventPublisher.AgainstPosition(10, 20, 30, BlockFace.East) is (9, 20, 30)
             && LeviLaminaEventPublisher.AgainstPosition(10, 20, 30, BlockFace.Unknown) is null
     );
+    var pendingServerLoad = 0;
+    Check(
+        "levilamina server load waits for a tick after start",
+        !LeviLaminaEventPublisher.TryTakePendingServerLoad(ref pendingServerLoad)
+            && !LeviLaminaEventPublisher.TryTakePendingServerLoad(ref pendingServerLoad)
+    );
+    pendingServerLoad = 1;
+    Check(
+        "levilamina server load is taken by one tick only",
+        LeviLaminaEventPublisher.TryTakePendingServerLoad(ref pendingServerLoad)
+            && !LeviLaminaEventPublisher.TryTakePendingServerLoad(ref pendingServerLoad)
+    );
 }
 // LeviLamina drop: the shim's record layout, decision write-back and service mapping.
 Check(

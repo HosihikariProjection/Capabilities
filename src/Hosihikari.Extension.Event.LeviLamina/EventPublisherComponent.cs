@@ -49,6 +49,7 @@ using InteropPlayer = Hosihikari.Binding.LeviLamina.Interop.Player;
 using InteropPlayerDie = Hosihikari.Binding.LeviLamina.Interop.ll.@event.PlayerDieEvent;
 using InteropPlacingBlock = Hosihikari.Binding.LeviLamina.Interop.ll.@event.PlayerPlacingBlockEvent;
 using InteropPlayerRespawn = Hosihikari.Binding.LeviLamina.Interop.ll.@event.PlayerRespawnEvent;
+using InteropServerLevelTick = Hosihikari.Binding.LeviLamina.Interop.ll.@event.ServerLevelTickEvent;
 using InteropServerPlayer = Hosihikari.Binding.LeviLamina.Interop.ServerPlayer;
 using InteropServerStarted = Hosihikari.Binding.LeviLamina.Interop.ll.@event.ServerStartedEvent;
 using InteropSpawningMob = Hosihikari.Binding.LeviLamina.Interop.ll.@event.SpawningMobEvent;
@@ -68,7 +69,12 @@ namespace Hosihikari.Extension.Event.LeviLamina;
 /// origins and <c>ServerCommandEvent</c> for dedicated-server origins (sender <c>Server</c>, with
 /// command rewrites written back and cancellation forwarded);
 /// <c>ServerStartedEvent</c> feeds <c>ServerLoadEvent</c> with <c>Startup</c> (the loader has no
-/// reload entry); <c>PlayerDestroyBlockEvent</c> feeds <c>BlockBreakEvent</c>;
+/// reload entry), published on the first <c>ServerLevelTickEvent</c> after it arrives: the loader
+/// publishes <c>ServerStartedEvent</c> from inside its mod-enable hook before any mod's
+/// <c>onEnable</c> runs, so a direct publish would reach no plugin (each plugin's subscription
+/// gate opens only when its <c>OnEnable</c> returns). Ticks run on the server thread after mods
+/// are enabled, which keeps the event on the server thread and reaches every subscriber;
+/// <c>PlayerDestroyBlockEvent</c> feeds <c>BlockBreakEvent</c>;
 /// <c>PlayerPlacingBlockEvent</c> feeds <c>BlockPlaceEvent</c>;
 /// <c>PlayerInteractBlockEvent</c> feeds <c>PlayerInteractEvent</c> as
 /// <c>RightClickBlock</c>; <c>MobDieEvent</c> and <c>PlayerDieEvent</c> feed
@@ -117,6 +123,7 @@ public sealed class EventPublisherComponent : ICarrierComponent
     private LeviLaminaEntityService? _entityService;
     private LeviLaminaEntityIdentifier? _identifier;
     private ILogger? _logger;
+    private int _serverLoadPending;
 
     /// <inheritdoc/>
     public ValueTask StartAsync(ICarrierComponentContext context, CancellationToken token)
@@ -137,6 +144,7 @@ public sealed class EventPublisherComponent : ICarrierComponent
 
         var native = EventBus.Instance;
         var scope = BindingScope.For(typeof(EventPublisherComponent).Assembly);
+        Interlocked.Exchange(ref _serverLoadPending, 0);
         // The carrier owns the mod; the resolve adds one shared reference of our own, held for
         // as long as any listener names it.
         var mod = ResolveCarrierMod(host.Handle);
@@ -188,6 +196,8 @@ public sealed class EventPublisherComponent : ICarrierComponent
         Listen(spawningName, OnEntitySpawn);
         var (serverStartedName, _) = InteropServerStarted.eventId();
         Listen(serverStartedName, OnServerStarted);
+        var (tickName, _) = InteropServerLevelTick.eventId();
+        Listen(tickName, OnServerLevelTick);
 
         try
         {
@@ -253,6 +263,7 @@ public sealed class EventPublisherComponent : ICarrierComponent
 
         _listeners.Clear();
         _playerHandles.Clear();
+        Interlocked.Exchange(ref _serverLoadPending, 0);
         // After every director is released: the loader only held the mod through them.
         _mod?.Dispose();
         _mod = null;
@@ -437,8 +448,21 @@ public sealed class EventPublisherComponent : ICarrierComponent
     private void OnServerStarted(InteropEvent native)
     {
         _ = native;
-        _bus?.Publish(new ContractServerLoad(ContractServerLoadType.Startup));
+        // Deferred to the next level tick: the loader enables mods after publishing this event.
+        Interlocked.Exchange(ref _serverLoadPending, 1);
     }
+
+    private void OnServerLevelTick(InteropEvent native)
+    {
+        _ = native;
+        if (TryTakePendingServerLoad(ref _serverLoadPending))
+        {
+            _bus?.Publish(new ContractServerLoad(ContractServerLoadType.Startup));
+        }
+    }
+
+    internal static bool TryTakePendingServerLoad(ref int pending) =>
+        Interlocked.Exchange(ref pending, 0) == 1;
 
     private void OnBlockBreak(InteropEvent native)
     {
