@@ -597,7 +597,7 @@ runtime firing site), `ServerListPing`/`MapInitialize`/`PluginEnable`/`PluginDis
 `PacketSend`/`PacketReceive`, and the LL/Bedrock native bridges for the M1.3d server/world events
 (entity_bridge v4 and event_bridge v10, pending generator). The M1.3b/c native bridges and LL
 M1.3d server events are live-probed as noted above; the Capabilities pins in `verify.yml` match
-HostingShim #122 (LL `3df86b70`, Bedrock `a83de129`).
+HostingShim #122 (LL `3df86b70`, Bedrock `a83de129`). Proton slice 24's managed smoke on the formal payloads passed 30/0 on LeviLamina (knockback, teleport, cook, piston extend/retract, leaves decay, plus ServerLoad and ServerCommand) and 24 checks on self-hosted Bedrock with only the two BlockCook assertions failing because the bot's dropped beef did not feed the campfire (knockback, teleport, piston extend/retract and leaves decay all passed; generator's native probe still covers the v9 kind 16 hook, while this managed BlockCook end-to-end path stays unverified).
 
 The fifth M1.3 batch adds `ServerListPingEvent` (cancellable; writable `Motd`, `NumPlayers`,
 `MaxPlayers`, `LevelName`, `MinecraftVersionNetwork` and `GameMode` written back when changed, with
