@@ -1117,6 +1117,222 @@ Check(
             == GameMode.Spectator
 );
 Check(
+    "contract game mode maps back onto the Endstone enum",
+    EndstoneEventPublisher.MapEndstoneGameMode(GameMode.Survival)
+        == Hosihikari.Binding.Endstone.GameMode.Survival
+        && EndstoneEventPublisher.MapEndstoneGameMode(GameMode.Creative)
+            == Hosihikari.Binding.Endstone.GameMode.Creative
+        && EndstoneEventPublisher.MapEndstoneGameMode(GameMode.Adventure)
+            == Hosihikari.Binding.Endstone.GameMode.Adventure
+        && EndstoneEventPublisher.MapEndstoneGameMode(GameMode.Spectator)
+            == Hosihikari.Binding.Endstone.GameMode.Spectator
+);
+Check(
+    "unknown contract game mode is rejected",
+    Throws<ArgumentOutOfRangeException>(() =>
+        EndstoneEventPublisher.MapEndstoneGameMode((GameMode)99)
+    )
+);
+
+var ping = new ServerListPingEvent(
+    "Hello",
+    3,
+    10,
+    "world",
+    "1.26.60",
+    GameMode.Creative,
+    924,
+    "guid-1",
+    19132,
+    19133
+);
+Check(
+    "server list ping keeps its fields",
+    ping.Motd == "Hello"
+        && ping.NumPlayers == 3
+        && ping.MaxPlayers == 10
+        && ping.LevelName == "world"
+        && ping.MinecraftVersionNetwork == "1.26.60"
+        && ping.GameMode == GameMode.Creative
+        && ping.NetworkProtocolVersion == 924
+        && ping.ServerGuid == "guid-1"
+        && ping.LocalPort == 19132
+        && ping.LocalPortV6 == 19133
+);
+Check("server list ping starts uncancelled", !ping.IsCancelled);
+ping.Motd = "Rewritten";
+ping.NumPlayers = 4;
+ping.MaxPlayers = 20;
+ping.LevelName = "lobby";
+ping.MinecraftVersionNetwork = "1.26.70";
+ping.GameMode = GameMode.Adventure;
+Check(
+    "server list ping writable fields accept replacements",
+    ping.Motd == "Rewritten"
+        && ping.NumPlayers == 4
+        && ping.MaxPlayers == 20
+        && ping.LevelName == "lobby"
+        && ping.MinecraftVersionNetwork == "1.26.70"
+        && ping.GameMode == GameMode.Adventure
+);
+ping.Cancel();
+Check("server list ping cancels", ping.IsCancelled);
+Check(
+    "server list ping rejects null strings",
+    Throws<ArgumentNullException>(() =>
+        new ServerListPingEvent(
+            null!,
+            0,
+            0,
+            "world",
+            "1.26.60",
+            GameMode.Survival,
+            0,
+            "guid",
+            0,
+            0
+        )
+    )
+        && Throws<ArgumentNullException>(() =>
+            new ServerListPingEvent(
+                "motd",
+                0,
+                0,
+                null!,
+                "1.26.60",
+                GameMode.Survival,
+                0,
+                "guid",
+                0,
+                0
+            )
+        )
+        && Throws<ArgumentNullException>(() =>
+            new ServerListPingEvent(
+                "motd",
+                0,
+                0,
+                "world",
+                null!,
+                GameMode.Survival,
+                0,
+                "guid",
+                0,
+                0
+            )
+        )
+        && Throws<ArgumentNullException>(() =>
+            new ServerListPingEvent(
+                "motd",
+                0,
+                0,
+                "world",
+                "1.26.60",
+                GameMode.Survival,
+                0,
+                null!,
+                0,
+                0
+            )
+        )
+);
+Check(
+    "server list ping rejects null setter values",
+    Throws<ArgumentNullException>(() => ping.Motd = null!)
+        && Throws<ArgumentNullException>(() => ping.LevelName = null!)
+        && Throws<ArgumentNullException>(() => ping.MinecraftVersionNetwork = null!)
+);
+Check(
+    "server list ping rejects an unknown game mode",
+    Throws<ArgumentOutOfRangeException>(() =>
+        new ServerListPingEvent(
+            "motd",
+            0,
+            0,
+            "world",
+            "1.26.60",
+            (GameMode)99,
+            0,
+            "guid",
+            0,
+            0
+        )
+    ) && Throws<ArgumentOutOfRangeException>(() => ping.GameMode = (GameMode)99)
+);
+
+var mapInitialize = new MapInitializeEvent(42, "Overworld", 2, 100, -200, true, false, true);
+Check(
+    "map initialize keeps its fields",
+    mapInitialize.MapId == 42
+        && mapInitialize.World == "Overworld"
+        && mapInitialize.Scale == 2
+        && mapInitialize.CenterX == 100
+        && mapInitialize.CenterZ == -200
+        && mapInitialize.Locked
+        && !mapInitialize.UnlimitedTracking
+        && mapInitialize.IsVirtual
+);
+Check(
+    "map initialize is observation-only",
+    !typeof(CancellableExtensionEvent).IsAssignableFrom(typeof(MapInitializeEvent))
+);
+Check(
+    "map initialize rejects a null world",
+    Throws<ArgumentNullException>(() => new MapInitializeEvent(1, null!, 0, 0, 0, false, false, false))
+);
+
+var pluginEnable = new PluginEnableEvent("helper");
+var pluginDisable = new PluginDisableEvent("helper");
+Check(
+    "plugin lifecycle events keep the plugin name",
+    pluginEnable.PluginName == "helper" && pluginDisable.PluginName == "helper"
+);
+Check(
+    "plugin lifecycle events are observation-only",
+    !typeof(CancellableExtensionEvent).IsAssignableFrom(typeof(PluginEnableEvent))
+        && !typeof(CancellableExtensionEvent).IsAssignableFrom(typeof(PluginDisableEvent))
+);
+Check(
+    "plugin lifecycle events reject a null plugin name",
+    Throws<ArgumentNullException>(() => new PluginEnableEvent(null!))
+        && Throws<ArgumentNullException>(() => new PluginDisableEvent(null!))
+);
+
+var packetPlayer = new FakePlayer();
+var packetReceive = new PacketReceiveEvent(packetPlayer, 9, "payload-r");
+Check(
+    "packet receive keeps player, id and payload",
+    ReferenceEquals(packetReceive.Player, packetPlayer)
+        && packetReceive.PacketId == 9
+        && packetReceive.Payload == "payload-r"
+);
+Check("packet receive starts uncancelled", !packetReceive.IsCancelled);
+packetReceive.Cancel();
+Check("packet receive cancels", packetReceive.IsCancelled);
+var anonymousPacketReceive = new PacketReceiveEvent(null, 1, "pre-login");
+Check("packet receive allows a null player", anonymousPacketReceive.Player is null);
+Check(
+    "packet receive rejects a null payload",
+    Throws<ArgumentNullException>(() => new PacketReceiveEvent(null, 1, null!))
+);
+
+var packetSend = new PacketSendEvent(packetPlayer, 10, "payload-s");
+Check(
+    "packet send keeps player, id and payload",
+    ReferenceEquals(packetSend.Player, packetPlayer)
+        && packetSend.PacketId == 10
+        && packetSend.Payload == "payload-s"
+);
+Check("packet send starts uncancelled", !packetSend.IsCancelled);
+packetSend.Cancel();
+Check("packet send cancels", packetSend.IsCancelled);
+var anonymousPacketSend = new PacketSendEvent(null, 2, "pre-login-s");
+Check("packet send allows a null player", anonymousPacketSend.Player is null);
+Check(
+    "packet send rejects a null payload",
+    Throws<ArgumentNullException>(() => new PacketSendEvent(null, 2, null!))
+);
+Check(
     "server load mirrors the Endstone values",
     (int)ServerLoadType.Startup == 0 && (int)ServerLoadType.Reload == 1
 );

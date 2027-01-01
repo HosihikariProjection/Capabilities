@@ -46,10 +46,16 @@ using ContractKick = Hosihikari.Extension.Event.PlayerKickEvent;
 using ContractLeave = Hosihikari.Extension.Event.PlayerLeaveEvent;
 using ContractLocation = Hosihikari.Extension.Event.PlayerLocation;
 using ContractLogin = Hosihikari.Extension.Event.PlayerLoginEvent;
+using ContractMapInitialize = Hosihikari.Extension.Event.MapInitializeEvent;
 using ContractMove = Hosihikari.Extension.Event.PlayerMoveEvent;
+using ContractPacketReceive = Hosihikari.Extension.Event.PacketReceiveEvent;
+using ContractPacketSend = Hosihikari.Extension.Event.PacketSendEvent;
 using ContractPickupItem = Hosihikari.Extension.Event.PlayerPickupItemEvent;
+using ContractPluginDisable = Hosihikari.Extension.Event.PluginDisableEvent;
+using ContractPluginEnable = Hosihikari.Extension.Event.PluginEnableEvent;
 using ContractRespawn = Hosihikari.Extension.Event.PlayerRespawnEvent;
 using ContractServerCommand = Hosihikari.Extension.Event.ServerCommandEvent;
+using ContractServerListPing = Hosihikari.Extension.Event.ServerListPingEvent;
 using ContractServerLoad = Hosihikari.Extension.Event.ServerLoadEvent;
 using ContractServerLoadType = Hosihikari.Extension.Event.ServerLoadType;
 using ContractSignEdit = Hosihikari.Extension.Event.PlayerSignEditEvent;
@@ -133,6 +139,19 @@ namespace Hosihikari.Extension.Event.Endstone;
 /// event; <c>ServerLoadEvent</c> maps startup/reload; and <c>ServerCommandEvent</c> publishes the
 /// dedicated server console's command with writable command text and cancellation, alongside the
 /// existing armor-stand snapshot taken for every server command.
+/// </para>
+/// <para>
+/// <c>ServerListPingEvent</c> publishes the ping response fields and writes changed writable
+/// fields (message of the day, player counts, level name, version string and game mode) back to
+/// the native event; cancelling suppresses the response, and Endstone dispatches it asynchronously
+/// so handlers may run on a network thread. <c>MapInitializeEvent</c> publishes the initialized
+/// map view observation-only. <c>PluginEnableEvent</c> and <c>PluginDisableEvent</c> publish the
+/// enabled or disabled plugin name observation-only; plugins enabled before the listener is
+/// registered are not observed. <c>PacketReceiveEvent</c> and <c>PacketSendEvent</c> publish every
+/// packet's player (when present), id and string payload; cancelling skips inbound handling or
+/// drops the outbound packet, and the sign packet bridge runs only for a packet that was not
+/// cancelled. LeviLamina and the self-hosted Bedrock carrier do not publish these six contracts
+/// yet.
 /// </para>
 /// <para>
 /// <c>ActorKnockbackEvent</c> feeds <c>EntityKnockbackEvent</c> (living mobs, with the source
@@ -405,6 +424,18 @@ public sealed class EventPublisherComponent : ICarrierComponent
             );
             _subscriptions.Add(
                 EventBus.Register(plugin, "ServerLoadEvent", OnServerLoad, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "ServerListPingEvent", OnServerListPing, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "MapInitializeEvent", OnMapInitialize, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "PluginEnableEvent", OnPluginEnable, scope: scope)
+            );
+            _subscriptions.Add(
+                EventBus.Register(plugin, "PluginDisableEvent", OnPluginDisable, scope: scope)
             );
             StartContainer();
             StartEntityContainer();
@@ -798,6 +829,110 @@ public sealed class EventPublisherComponent : ICarrierComponent
         }
 
         _bus?.Publish(new ContractServerLoad(MapServerLoadType(load.Type)));
+    }
+
+    private void OnServerListPing(NativeEvent native)
+    {
+        if (native.AsServerListPing() is not { } ping)
+        {
+            return;
+        }
+
+        var motd = ping.Motd;
+        var numPlayers = ping.NumPlayers;
+        var maxPlayers = ping.MaxPlayers;
+        var levelName = ping.LevelName;
+        var version = ping.MinecraftVersionNetwork;
+        var gameMode = ping.GameMode;
+        var contract = new ContractServerListPing(
+            motd,
+            numPlayers,
+            maxPlayers,
+            levelName,
+            version,
+            MapGameMode(gameMode),
+            ping.NetworkProtocolVersion,
+            ping.ServerGuid,
+            ping.LocalPort,
+            ping.LocalPortV6
+        );
+        _bus?.Publish(contract);
+        if (!string.Equals(contract.Motd, motd, StringComparison.Ordinal))
+        {
+            ping.Motd = contract.Motd;
+        }
+
+        if (contract.NumPlayers != numPlayers)
+        {
+            ping.NumPlayers = contract.NumPlayers;
+        }
+
+        if (contract.MaxPlayers != maxPlayers)
+        {
+            ping.MaxPlayers = contract.MaxPlayers;
+        }
+
+        if (!string.Equals(contract.LevelName, levelName, StringComparison.Ordinal))
+        {
+            ping.LevelName = contract.LevelName;
+        }
+
+        if (!string.Equals(contract.MinecraftVersionNetwork, version, StringComparison.Ordinal))
+        {
+            ping.MinecraftVersionNetwork = contract.MinecraftVersionNetwork;
+        }
+
+        var mappedGameMode = MapEndstoneGameMode(contract.GameMode);
+        if (mappedGameMode != gameMode)
+        {
+            ping.GameMode = mappedGameMode;
+        }
+
+        if (contract.IsCancelled)
+        {
+            ping.Cancel();
+        }
+    }
+
+    private void OnMapInitialize(NativeEvent native)
+    {
+        if (native.AsMapInitialize() is not { Map: { } map })
+        {
+            return;
+        }
+
+        _bus?.Publish(
+            new ContractMapInitialize(
+                map.Id,
+                map.Dimension?.getName() ?? string.Empty,
+                map.Scale,
+                map.CenterX,
+                map.CenterZ,
+                map.IsLocked,
+                map.IsUnlimitedTracking,
+                map.IsVirtual
+            )
+        );
+    }
+
+    private void OnPluginEnable(NativeEvent native)
+    {
+        if (native.AsPluginEnable() is not { } enable)
+        {
+            return;
+        }
+
+        _bus?.Publish(new ContractPluginEnable(enable.Plugin?.Name ?? string.Empty));
+    }
+
+    private void OnPluginDisable(NativeEvent native)
+    {
+        if (native.AsPluginDisable() is not { } disable)
+        {
+            return;
+        }
+
+        _bus?.Publish(new ContractPluginDisable(disable.Plugin?.Name ?? string.Empty));
     }
 
     private static string ReadWeatherWorld(Level? level)
@@ -1566,8 +1701,26 @@ public sealed class EventPublisherComponent : ICarrierComponent
 
     private void OnPacketSend(NativeEvent native)
     {
+        if (native.AsPacketSend() is not { } packet)
+        {
+            return;
+        }
+
+        var player = packet.Player;
+        var contract = new ContractPacketSend(
+            player is { } recipient ? new EndstonePlayerView(recipient) : null,
+            packet.PacketId,
+            packet.Payload
+        );
+        _bus?.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            packet.Cancel();
+            return;
+        }
+
         var bridge = _signPacketBridge;
-        if (bridge is null || native.AsPacketSend() is not { PacketId: OpenSignPacketId })
+        if (bridge is null || packet.PacketId != OpenSignPacketId)
         {
             return;
         }
@@ -1592,16 +1745,31 @@ public sealed class EventPublisherComponent : ICarrierComponent
 
     private void OnPacketReceive(NativeEvent native)
     {
+        if (native.AsPacketReceive() is not { } packet)
+        {
+            return;
+        }
+
+        var player = packet.Player;
+        var contract = new ContractPacketReceive(
+            player is { } sender ? new EndstonePlayerView(sender) : null,
+            packet.PacketId,
+            packet.Payload
+        );
+        _bus?.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            packet.Cancel();
+            return;
+        }
+
         var bridge = _signPacketBridge;
         var bus = _bus;
         if (
             bridge is null
             || bus is null
-            || native.AsPacketReceive() is not
-            {
-                Player: { } player,
-                PacketId: BlockActorDataPacketId,
-            }
+            || player is null
+            || packet.PacketId != BlockActorDataPacketId
         )
         {
             return;
@@ -1918,6 +2086,20 @@ public sealed class EventPublisherComponent : ICarrierComponent
             Hosihikari.Binding.Endstone.GameMode.Creative => ContractGameMode.Creative,
             Hosihikari.Binding.Endstone.GameMode.Adventure => ContractGameMode.Adventure,
             Hosihikari.Binding.Endstone.GameMode.Spectator => ContractGameMode.Spectator,
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(mode),
+                mode,
+                "Unknown game mode."
+            ),
+        };
+
+    internal static Hosihikari.Binding.Endstone.GameMode MapEndstoneGameMode(ContractGameMode mode) =>
+        mode switch
+        {
+            ContractGameMode.Survival => Hosihikari.Binding.Endstone.GameMode.Survival,
+            ContractGameMode.Creative => Hosihikari.Binding.Endstone.GameMode.Creative,
+            ContractGameMode.Adventure => Hosihikari.Binding.Endstone.GameMode.Adventure,
+            ContractGameMode.Spectator => Hosihikari.Binding.Endstone.GameMode.Spectator,
             _ => throw new ArgumentOutOfRangeException(
                 nameof(mode),
                 mode,
