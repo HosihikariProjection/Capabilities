@@ -32,7 +32,7 @@ jobs:
         with:
           repository: HosihikariProjection/EndstoneBinding
           path: Binding.Endstone
-          ref: 979abba305e3821ace7a53a8c8043dc35d4e1c1a
+          ref: 57ecf92bc47412328cbe661f22cfba6a4dd25e13
 
       - name: LeviLamina Interop
         uses: actions/checkout@v4
