@@ -6,12 +6,16 @@ using ContractBlockExplode = Hosihikari.Extension.Event.BlockExplodeEvent;
 using ContractBlockFace = Hosihikari.Extension.Event.BlockFace;
 using ContractBlockPistonExtend = Hosihikari.Extension.Event.BlockPistonExtendEvent;
 using ContractBlockPistonRetract = Hosihikari.Extension.Event.BlockPistonRetractEvent;
+using ContractChunkLoad = Hosihikari.Extension.Event.ChunkLoadEvent;
+using ContractChunkUnload = Hosihikari.Extension.Event.ChunkUnloadEvent;
 using ContractEntityExplode = Hosihikari.Extension.Event.EntityExplodeEvent;
 using ContractEntityKnockback = Hosihikari.Extension.Event.EntityKnockbackEvent;
 using ContractEntityRemove = Hosihikari.Extension.Event.EntityRemoveEvent;
 using ContractEntitySpawn = Hosihikari.Extension.Event.EntitySpawnEvent;
 using ContractEntityTeleport = Hosihikari.Extension.Event.EntityTeleportEvent;
 using ContractLeavesDecay = Hosihikari.Extension.Event.LeavesDecayEvent;
+using ContractThunderChange = Hosihikari.Extension.Event.ThunderChangeEvent;
+using ContractWeatherChange = Hosihikari.Extension.Event.WeatherChangeEvent;
 
 namespace Hosihikari.Extension.Event.LeviLamina;
 
@@ -24,7 +28,10 @@ namespace Hosihikari.Extension.Event.LeviLamina;
 /// <c>EntityKnockbackEvent</c> with their source and vector snapshot; teleport records publish
 /// <c>EntityTeleportEvent</c> and a replacement destination is written back for the shim to
 /// apply. Cook, piston and leaves-decay records publish their block contracts; the piston
-/// direction is already a contract face value. Unknown kinds are logged and ignored. Every
+/// direction is already a contract face value. Chunk load/unload records publish their
+/// observation-only chunk contracts from the x/z coordinates, and weather/thunder records publish
+/// their cancellable world contracts from the state flag and write cancellation back. Unknown
+/// kinds are logged and ignored. Every
 /// failure is logged and swallowed with the cancel decision reset to allow, so no exception
 /// crosses the native boundary.
 /// </remarks>
@@ -141,6 +148,18 @@ internal sealed class LeviLaminaEntityService
                     break;
                 case LeviLaminaEntityKind.LeavesDecay:
                     PublishLeavesDecay(record);
+                    break;
+                case LeviLaminaEntityKind.ChunkLoad:
+                    PublishChunkLoad(record);
+                    break;
+                case LeviLaminaEntityKind.ChunkUnload:
+                    PublishChunkUnload(record);
+                    break;
+                case LeviLaminaEntityKind.WeatherChange:
+                    PublishWeatherChange(record);
+                    break;
+                case LeviLaminaEntityKind.ThunderChange:
+                    PublishThunderChange(record);
                     break;
                 default:
                     _log($"An unknown LeviLamina entity event kind was received: {record.Kind}.");
@@ -344,6 +363,32 @@ internal sealed class LeviLaminaEntityService
             record.BlockType,
             ReadBlockStates(record.BlockStates)
         );
+        _bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            record.Cancel = true;
+        }
+    }
+
+    private void PublishChunkLoad(LeviLaminaEntityRecord record) =>
+        _bus.Publish(new ContractChunkLoad(record.World, record.X, record.Z));
+
+    private void PublishChunkUnload(LeviLaminaEntityRecord record) =>
+        _bus.Publish(new ContractChunkUnload(record.World, record.X, record.Z));
+
+    private void PublishWeatherChange(LeviLaminaEntityRecord record)
+    {
+        var contract = new ContractWeatherChange(record.World, record.State != 0);
+        _bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            record.Cancel = true;
+        }
+    }
+
+    private void PublishThunderChange(LeviLaminaEntityRecord record)
+    {
+        var contract = new ContractThunderChange(record.World, record.State != 0);
         _bus.Publish(contract);
         if (contract.IsCancelled)
         {

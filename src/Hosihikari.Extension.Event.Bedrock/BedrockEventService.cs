@@ -6,14 +6,18 @@ namespace Hosihikari.Extension.Event.Bedrock;
 /// <summary>The event capability over the self-hosted carrier's hooks.</summary>
 /// <remarks>
 /// join, leave, chat, block, interaction, command, death, drop, pickup, entity spawn/remove,
-/// explosion, knockback, teleport, block cook, piston and leaves-decay events publish the
+/// explosion, knockback, teleport, block cook, piston, leaves-decay, chunk, weather, thunder,
+/// server-command and server-load events publish the
 /// matching contracts; cancellable
 /// contracts write the shim's cancel action back, and chat and command replacements travel
 /// through the shim's rewrite buffer. A replaced teleport destination is written back to the
 /// shim's teleport coordinates. Drop and pickup carry the item metadata and slot hint the bridge
-/// reported. Events dispatch synchronously on the server thread, inside the native handler, so
-/// handlers must not block and the player view is only valid for the callback. A rewrite that
-/// would not fit the shim's buffer falls back to the original text instead of being truncated.
+/// reported. The server-command contract carries the shim's console sender name (normally
+/// <c>Server</c>), and the server-load contract always reports <see cref="ServerLoadType.Startup"/>
+/// because the shim fires once after startup completes. Events dispatch synchronously on the
+/// server thread, inside the native handler, so handlers must not block and the player view is
+/// only valid for the callback. A rewrite that would not fit the shim's buffer falls back to the
+/// original text instead of being truncated.
 /// </remarks>
 internal sealed class BedrockEventService
 {
@@ -151,6 +155,24 @@ internal sealed class BedrockEventService
                     break;
                 case BedrockEventKind.LeavesDecay:
                     DispatchLeavesDecay(source);
+                    break;
+                case BedrockEventKind.ChunkLoad:
+                    _bus.Publish(new ChunkLoadEvent(source.World, source.X, source.Z));
+                    break;
+                case BedrockEventKind.ChunkUnload:
+                    _bus.Publish(new ChunkUnloadEvent(source.World, source.X, source.Z));
+                    break;
+                case BedrockEventKind.WeatherChange:
+                    DispatchWeatherChange(source);
+                    break;
+                case BedrockEventKind.ThunderChange:
+                    DispatchThunderChange(source);
+                    break;
+                case BedrockEventKind.ServerCommand:
+                    DispatchServerCommand(source);
+                    break;
+                case BedrockEventKind.ServerLoad:
+                    _bus.Publish(new ServerLoadEvent(ServerLoadType.Startup));
                     break;
                 default:
                     _log($"An unknown event kind was received: {(int)source.Kind}.");
@@ -303,12 +325,30 @@ internal sealed class BedrockEventService
             return;
         }
 
-        if (string.Equals(contract.Command, source.Command, StringComparison.Ordinal))
+        StageCommandRewrite(source, contract.Command);
+    }
+
+    private void DispatchServerCommand(BedrockEvent source)
+    {
+        var contract = new ServerCommandEvent(source.Name, source.Command);
+        _bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            source.Cancelled = true;
+            return;
+        }
+
+        StageCommandRewrite(source, contract.Command);
+    }
+
+    private void StageCommandRewrite(BedrockEvent source, string replacement)
+    {
+        if (string.Equals(replacement, source.Command, StringComparison.Ordinal))
         {
             return;
         }
 
-        var bytes = Encoding.UTF8.GetByteCount(contract.Command);
+        var bytes = Encoding.UTF8.GetByteCount(replacement);
         if (bytes == 0 || bytes > source.RewriteCapacity)
         {
             _log(
@@ -317,7 +357,7 @@ internal sealed class BedrockEventService
             return;
         }
 
-        source.RewrittenCommand = contract.Command;
+        source.RewrittenCommand = replacement;
     }
 
     private void DispatchEntityDeath(BedrockEvent source)
@@ -533,6 +573,26 @@ internal sealed class BedrockEventService
             source.BlockType,
             ReadBlockStates(source.BlockStates)
         );
+        _bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            source.Cancelled = true;
+        }
+    }
+
+    private void DispatchWeatherChange(BedrockEvent source)
+    {
+        var contract = new WeatherChangeEvent(source.World, source.State != 0);
+        _bus.Publish(contract);
+        if (contract.IsCancelled)
+        {
+            source.Cancelled = true;
+        }
+    }
+
+    private void DispatchThunderChange(BedrockEvent source)
+    {
+        var contract = new ThunderChangeEvent(source.World, source.State != 0);
         _bus.Publish(contract);
         if (contract.IsCancelled)
         {
