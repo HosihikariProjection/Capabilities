@@ -109,8 +109,9 @@ namespace Hosihikari.Extension.Event.LeviLamina;
 /// <para>
 /// <c>ChunkLoadEvent</c>, <c>ChunkUnloadEvent</c>, <c>WeatherChangeEvent</c> and
 /// <c>ThunderChangeEvent</c> have no loader event on this line; the managed entity adapter
-/// publishes them from entity bridge version 4 records when the shim projects the native hooks
-/// (the current shim reports version 3).
+/// publishes them from entity bridge version 4 records emitted by the shim's native hooks.
+/// <c>ServerLoadEvent</c> and <c>ServerCommandEvent</c> stay on the loader events above because
+/// the version 4 record carries no server kinds.
 /// </para>
 /// </remarks>
 public sealed class EventPublisherComponent : ICarrierComponent

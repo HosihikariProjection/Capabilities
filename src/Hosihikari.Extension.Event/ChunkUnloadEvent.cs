@@ -6,8 +6,7 @@ namespace Hosihikari.Extension.Event;
 /// Observation-only. The contract describes the chunk by its world (dimension) name and chunk
 /// coordinates. Endstone publishes this from its native <c>ChunkUnloadEvent</c>; LeviLamina's
 /// managed entity bridge (version 4) and the self-hosted Bedrock carrier's event bridge
-/// (version 10) publish it from their chunk-unload records when the shim reports them (the
-/// native hooks are pending in the shim).
+/// (version 10) publish it from their chunk-unload records when the shim reports them.
 /// </para>
 /// </remarks>
 public sealed class ChunkUnloadEvent : ExtensionEvent

@@ -8,8 +8,7 @@ namespace Hosihikari.Extension.Event;
 /// <see cref="ServerLoadType.Startup"/> only, because the loader exposes no reload event; it
 /// publishes on the first level tick after that event because the loader raises it before any
 /// mod is enabled. The self-hosted Bedrock carrier publishes <see cref="ServerLoadType.Startup"/>
-/// once from an event bridge version 10 record after startup completes; it has no reload hook,
-/// and the native hook is pending in the shim.
+/// once from an event bridge version 10 record after startup completes; it has no reload hook.
 /// </para>
 /// </remarks>
 public sealed class ServerLoadEvent : ExtensionEvent

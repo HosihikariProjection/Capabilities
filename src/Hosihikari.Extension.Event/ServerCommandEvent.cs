@@ -6,8 +6,8 @@ namespace Hosihikari.Extension.Event;
 /// Endstone publishes this from its native <c>ServerCommandEvent</c> for the dedicated server
 /// console; LeviLamina publishes it from the loader's <c>ExecutingCommandEvent</c> for the
 /// dedicated server origin only; the self-hosted Bedrock carrier publishes it from an event
-/// bridge version 10 record for native console origins when the shim reports them (the native
-/// hook is pending). <see cref="SenderName"/> is the name the carrier reports for the console
+/// bridge version 10 record for native console origins when the shim reports them.
+/// <see cref="SenderName"/> is the name the carrier reports for the console
 /// (<c>Server</c> on all three). Command-block origins are not part of this batch.
 /// </para>
 /// <para>

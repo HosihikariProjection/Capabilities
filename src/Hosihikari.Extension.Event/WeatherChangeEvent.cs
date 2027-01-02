@@ -7,7 +7,7 @@ namespace Hosihikari.Extension.Event;
 /// to keep the current weather state. <see cref="ToWeatherState"/> is the target state reported
 /// by the carrier and is read-only. LeviLamina's entity bridge (version 4) and the self-hosted
 /// Bedrock carrier's event bridge (version 10) publish it from their weather-change records and
-/// write cancellation back; the native hooks are pending in the shim.
+/// write cancellation back.
 /// </para>
 /// </remarks>
 public sealed class WeatherChangeEvent : CancellableExtensionEvent
