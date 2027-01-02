@@ -3198,8 +3198,8 @@ Check(
 
 // LeviLamina entity hooks: record layout, decision write-back and service mapping.
 Check(
-    "the LeviLamina entity record is 240 bytes",
-    Marshal.SizeOf<NativeEntityEvent>() == 240
+    "the LeviLamina entity record is 248 bytes",
+    Marshal.SizeOf<NativeEntityEvent>() == 248
         && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.Size)) == 0
         && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.Version)) == 4
         && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.Kind)) == 8
@@ -3240,6 +3240,10 @@ Check(
         && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.Direction)) == 224
         && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.SourceAmount)) == 228
         && Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.ResultAmount)) == 232
+);
+Check(
+    "the LeviLamina entity v4 state sits at offset 240",
+    Marshal.OffsetOf<NativeEntityEvent>(nameof(NativeEntityEvent.State)) == 240
 );
 unsafe
 {
@@ -3398,6 +3402,7 @@ unsafe
                 Direction: -1,
                 SourceAmount: 0,
                 ResultAmount: 0,
+                State: 0,
             }
         );
     }
@@ -3477,6 +3482,44 @@ unsafe
                 && cookOut[0].SourceAmount == 1
                 && cookOut[0].ResultAmount == 2
                 && cookOut[0].SourceItemType.Size == (nuint)cookSourceText.Length
+                && cookOut[0].State == 0
+        );
+    }
+
+    var worldStateText = Encoding.UTF8.GetBytes("Overworld");
+    fixed (byte* worldStatePointer = worldStateText)
+    {
+        var nativeWorld = new NativeEntityEvent
+        {
+            Size = 248,
+            Version = 4,
+            Kind = (int)LeviLaminaEntityKind.WeatherChange,
+            World = new NativeEntityStringView
+            {
+                Data = (nint)worldStatePointer,
+                Size = (nuint)worldStateText.Length,
+            },
+            State = 1,
+        };
+        var decodedWorld = LeviLaminaEntityBridge.Decode(nativeWorld);
+        Check(
+            "the LeviLamina entity v4 record decodes the world state",
+            decodedWorld is
+            {
+                Kind: (int)LeviLaminaEntityKind.WeatherChange,
+                World: "Overworld",
+                State: 1,
+                SourceItemType: "",
+                ResultItemType: "",
+            }
+        );
+        decodedWorld.Cancel = true;
+        var worldOut = stackalloc NativeEntityEvent[1];
+        worldOut[0] = nativeWorld;
+        LeviLaminaEntityBridge.WriteDecision(worldOut, decodedWorld);
+        Check(
+            "a LeviLamina v4 decision writes cancel without changing the state",
+            worldOut[0].Cancel == 1 && worldOut[0].State == 1
         );
     }
 }
@@ -3955,6 +3998,87 @@ using (llEntityBus.Subscribe<LeavesDecayEvent>(contract => contract.Cancel()))
     Check(
         "a cancelled LeviLamina leaves decay writes cancel back",
         llCancelledLeavesDecay.Cancel
+    );
+}
+var llChunkLoadRecord = new LeviLaminaEntityRecord
+{
+    Kind = (int)LeviLaminaEntityKind.ChunkLoad,
+    World = "Overworld",
+    X = 100,
+    Z = 200,
+};
+llEntityBridge.Emit(llChunkLoadRecord);
+var llChunkLoadEvent = llEntityBus.Published.OfType<ChunkLoadEvent>().Last();
+Check(
+    "a LeviLamina chunk load publishes the chunk coordinates",
+    llChunkLoadEvent is { World: "Overworld", ChunkX: 100, ChunkZ: 200 }
+        && !llChunkLoadRecord.Cancel
+);
+var llChunkUnloadRecord = new LeviLaminaEntityRecord
+{
+    Kind = (int)LeviLaminaEntityKind.ChunkUnload,
+    World = "Overworld",
+    X = 200,
+    Z = -300,
+};
+llEntityBridge.Emit(llChunkUnloadRecord);
+var llChunkUnloadEvent = llEntityBus.Published.OfType<ChunkUnloadEvent>().Last();
+Check(
+    "a LeviLamina chunk unload publishes the chunk coordinates",
+    llChunkUnloadEvent is { World: "Overworld", ChunkX: 200, ChunkZ: -300 }
+        && !llChunkUnloadRecord.Cancel
+);
+var llWeatherRecord = new LeviLaminaEntityRecord
+{
+    Kind = (int)LeviLaminaEntityKind.WeatherChange,
+    World = "Overworld",
+    State = 1,
+};
+llEntityBridge.Emit(llWeatherRecord);
+var llWeatherEvent = llEntityBus.Published.OfType<WeatherChangeEvent>().Last();
+Check(
+    "a LeviLamina weather change publishes the target state",
+    llWeatherEvent is { World: "Overworld", ToWeatherState: true } && !llWeatherRecord.Cancel
+);
+using (llEntityBus.Subscribe<WeatherChangeEvent>(contract => contract.Cancel()))
+{
+    var llCancelledWeather = new LeviLaminaEntityRecord
+    {
+        Kind = (int)LeviLaminaEntityKind.WeatherChange,
+        World = "Overworld",
+        State = 0,
+    };
+    llEntityBridge.Emit(llCancelledWeather);
+    Check(
+        "a cancelled LeviLamina weather change writes cancel back",
+        llCancelledWeather.Cancel
+            && !llEntityBus.Published.OfType<WeatherChangeEvent>().Last().ToWeatherState
+    );
+}
+var llThunderRecord = new LeviLaminaEntityRecord
+{
+    Kind = (int)LeviLaminaEntityKind.ThunderChange,
+    World = "Overworld",
+    State = 1,
+};
+llEntityBridge.Emit(llThunderRecord);
+var llThunderEvent = llEntityBus.Published.OfType<ThunderChangeEvent>().Last();
+Check(
+    "a LeviLamina thunder change publishes the target state",
+    llThunderEvent is { World: "Overworld", ToThunderState: true } && !llThunderRecord.Cancel
+);
+using (llEntityBus.Subscribe<ThunderChangeEvent>(contract => contract.Cancel()))
+{
+    var llCancelledThunder = new LeviLaminaEntityRecord
+    {
+        Kind = (int)LeviLaminaEntityKind.ThunderChange,
+        World = "Overworld",
+        State = 1,
+    };
+    llEntityBridge.Emit(llCancelledThunder);
+    Check(
+        "a cancelled LeviLamina thunder change writes cancel back",
+        llCancelledThunder.Cancel
     );
 }
 var throwingEntityBus = new ThrowingEventBus();
@@ -5316,7 +5440,7 @@ Check(
     }
 
     // Version 5 record layout and payload helpers.
-    Check("the Bedrock event record is 624 bytes", Marshal.SizeOf<NativeEvent>() == 624);
+    Check("the Bedrock event record is 632 bytes", Marshal.SizeOf<NativeEvent>() == 632);
     Check(
         "the Bedrock event v2 fields start at offset 96",
         Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.Killer)).ToInt32() == 96
@@ -5399,6 +5523,10 @@ Check(
             && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.Direction)).ToInt32() == 608
             && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.SourceAmount)).ToInt32() == 612
             && Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.ResultAmount)).ToInt32() == 616
+    );
+    Check(
+        "the Bedrock event v10 state sits at offset 624",
+        Marshal.OffsetOf<NativeEvent>(nameof(NativeEvent.State)).ToInt32() == 624
     );
     Check(
         "Bedrock block states parse bool/string/int values",
@@ -6543,6 +6671,147 @@ Check(
         eventBridge.Emit(cancelledLeavesDecay);
         Check("a cancelled leaves decay is written back", cancelledLeavesDecay.Cancelled);
     }
+    var bedrockChunkLoadEvent = new BedrockEvent
+    {
+        Kind = BedrockEventKind.ChunkLoad,
+        World = "Overworld",
+        X = 100,
+        Z = 200,
+    };
+    eventBridge.Emit(bedrockChunkLoadEvent);
+    var bedrockChunkLoadPublished = eventBus.Published.OfType<ChunkLoadEvent>().Last();
+    Check(
+        "a chunk load publishes the chunk coordinates",
+        bedrockChunkLoadPublished is { World: "Overworld", ChunkX: 100, ChunkZ: 200 }
+            && !bedrockChunkLoadEvent.Cancelled
+    );
+    var bedrockChunkUnloadEvent = new BedrockEvent
+    {
+        Kind = BedrockEventKind.ChunkUnload,
+        World = "Overworld",
+        X = 200,
+        Z = -300,
+    };
+    eventBridge.Emit(bedrockChunkUnloadEvent);
+    var bedrockChunkUnloadPublished = eventBus.Published.OfType<ChunkUnloadEvent>().Last();
+    Check(
+        "a chunk unload publishes the chunk coordinates",
+        bedrockChunkUnloadPublished is { World: "Overworld", ChunkX: 200, ChunkZ: -300 }
+            && !bedrockChunkUnloadEvent.Cancelled
+    );
+    var bedrockWeatherEvent = new BedrockEvent
+    {
+        Kind = BedrockEventKind.WeatherChange,
+        World = "Overworld",
+        State = 1,
+    };
+    eventBridge.Emit(bedrockWeatherEvent);
+    var bedrockWeatherPublished = eventBus.Published.OfType<WeatherChangeEvent>().Last();
+    Check(
+        "a weather change publishes the target state",
+        bedrockWeatherPublished is { World: "Overworld", ToWeatherState: true }
+            && !bedrockWeatherEvent.Cancelled
+    );
+    using (eventBus.Subscribe<WeatherChangeEvent>(contract => contract.Cancel()))
+    {
+        var cancelledWeather = new BedrockEvent
+        {
+            Kind = BedrockEventKind.WeatherChange,
+            World = "Overworld",
+            State = 0,
+        };
+        eventBridge.Emit(cancelledWeather);
+        Check(
+            "a cancelled weather change is written back",
+            cancelledWeather.Cancelled
+                && !eventBus.Published.OfType<WeatherChangeEvent>().Last().ToWeatherState
+        );
+    }
+    var bedrockThunderEvent = new BedrockEvent
+    {
+        Kind = BedrockEventKind.ThunderChange,
+        World = "Overworld",
+        State = 1,
+    };
+    eventBridge.Emit(bedrockThunderEvent);
+    var bedrockThunderPublished = eventBus.Published.OfType<ThunderChangeEvent>().Last();
+    Check(
+        "a thunder change publishes the target state",
+        bedrockThunderPublished is { World: "Overworld", ToThunderState: true }
+            && !bedrockThunderEvent.Cancelled
+    );
+    using (eventBus.Subscribe<ThunderChangeEvent>(contract => contract.Cancel()))
+    {
+        var cancelledThunder = new BedrockEvent
+        {
+            Kind = BedrockEventKind.ThunderChange,
+            World = "Overworld",
+            State = 1,
+        };
+        eventBridge.Emit(cancelledThunder);
+        Check("a cancelled thunder change is written back", cancelledThunder.Cancelled);
+    }
+    var bedrockServerCommandEvent = new BedrockEvent
+    {
+        Kind = BedrockEventKind.ServerCommand,
+        Name = "Server",
+        Command = "setblock 1 2 3 stone",
+        RewriteCapacity = 64,
+    };
+    eventBridge.Emit(bedrockServerCommandEvent);
+    var bedrockServerCommandPublished = eventBus.Published.OfType<ServerCommandEvent>().Last();
+    Check(
+        "a server command publishes the console sender and command",
+        bedrockServerCommandPublished is
+        {
+            SenderName: "Server",
+            Command: "setblock 1 2 3 stone",
+        }
+            && !bedrockServerCommandEvent.Cancelled
+            && bedrockServerCommandEvent.RewrittenCommand is null
+    );
+    using (
+        eventBus.Subscribe<ServerCommandEvent>(contract =>
+            contract.Command = "setblock 1 2 3 gold_block"
+        )
+    )
+    {
+        var rewrittenServerCommand = new BedrockEvent
+        {
+            Kind = BedrockEventKind.ServerCommand,
+            Name = "Server",
+            Command = "setblock 1 2 3 stone",
+            RewriteCapacity = 64,
+        };
+        eventBridge.Emit(rewrittenServerCommand);
+        Check(
+            "a server command rewrite is staged",
+            rewrittenServerCommand.RewrittenCommand == "setblock 1 2 3 gold_block"
+                && !rewrittenServerCommand.Cancelled
+        );
+    }
+    using (eventBus.Subscribe<ServerCommandEvent>(contract => contract.Cancel()))
+    {
+        var cancelledServerCommand = new BedrockEvent
+        {
+            Kind = BedrockEventKind.ServerCommand,
+            Name = "Server",
+            Command = "setblock 1 2 3 stone",
+            RewriteCapacity = 64,
+        };
+        eventBridge.Emit(cancelledServerCommand);
+        Check(
+            "a cancelled server command is written back",
+            cancelledServerCommand.Cancelled && cancelledServerCommand.RewrittenCommand is null
+        );
+    }
+    var bedrockServerLoadEvent = new BedrockEvent { Kind = BedrockEventKind.ServerLoad };
+    eventBridge.Emit(bedrockServerLoadEvent);
+    var bedrockServerLoadPublished = eventBus.Published.OfType<ServerLoadEvent>().Last();
+    Check(
+        "a server load publishes startup",
+        bedrockServerLoadPublished.LoadType == ServerLoadType.Startup
+    );
 
     // A throwing subscriber does not stop the others (the bus contract isolates handlers).
     var joinedAfterThrow = 0;

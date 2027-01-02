@@ -5,8 +5,9 @@ namespace Hosihikari.Extension.Event;
 /// <para>
 /// Endstone publishes this from its native <c>ThunderChangeEvent</c>; cancelling asks the carrier
 /// to keep the current thunder state. <see cref="ToThunderState"/> is the target state reported
-/// by the carrier and is read-only. LeviLamina and the self-hosted Bedrock carrier do not publish
-/// this event yet.
+/// by the carrier and is read-only. LeviLamina's entity bridge (version 4) and the self-hosted
+/// Bedrock carrier's event bridge (version 10) publish it from their thunder-change records and
+/// write cancellation back; the native hooks are pending in the shim.
 /// </para>
 /// </remarks>
 public sealed class ThunderChangeEvent : CancellableExtensionEvent

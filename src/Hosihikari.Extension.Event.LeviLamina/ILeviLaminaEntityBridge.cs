@@ -13,6 +13,10 @@ internal enum LeviLaminaEntityKind
     BlockPistonExtend = 17,
     BlockPistonRetract = 18,
     LeavesDecay = 19,
+    ChunkLoad = 20,
+    ChunkUnload = 21,
+    WeatherChange = 22,
+    ThunderChange = 23,
 }
 
 /// <summary>One entity or explosion record the LeviLamina shim hands to the adapter.</summary>
@@ -22,10 +26,12 @@ internal enum LeviLaminaEntityKind
 /// the native action where the hook supports it; removal ignores the flag. The source, knockback
 /// and location fields come from the version 2 record tail and stay at their defaults for
 /// version 1 records. The cook item snapshots and piston direction come from the version 3 tail
-/// and stay at their defaults for version 1 and 2 records. A teleport's <see cref="ToX"/> and
-/// related destination fields are copied back to the native record by the bridge when a handler
-/// replaces the destination. The piston direction is the contract block-face value and is not
-/// inverted by the adapter.
+/// and stay at their defaults for version 1 and 2 records. The world-event <see cref="State"/>
+/// comes from the version 4 tail and stays <c>0</c> for older records. Chunk events reuse
+/// <see cref="X"/> and <see cref="Z"/> as the chunk coordinates with <see cref="Y"/> zero. A
+/// teleport's <see cref="ToX"/> and related destination fields are copied back to the native
+/// record by the bridge when a handler replaces the destination. The piston direction is the
+/// contract block-face value and is not inverted by the adapter.
 /// </remarks>
 internal sealed class LeviLaminaEntityRecord
 {
@@ -120,6 +126,12 @@ internal sealed class LeviLaminaEntityRecord
 
     /// <summary>The cook result stack amount, from the version 3 tail.</summary>
     public int ResultAmount { get; init; }
+
+    /// <summary>
+    /// The world-event state from the version 4 tail: <c>0</c>/<c>1</c> for weather and thunder
+    /// changes, and <c>0</c> for chunk events and older records.
+    /// </summary>
+    public int State { get; init; }
 
     /// <summary>Whether the native action should be cancelled.</summary>
     public bool Cancel { get; set; }

@@ -23,6 +23,12 @@ internal enum BedrockEventKind
     BlockPistonExtend = 17,
     BlockPistonRetract = 18,
     LeavesDecay = 19,
+    ChunkLoad = 20,
+    ChunkUnload = 21,
+    WeatherChange = 22,
+    ThunderChange = 23,
+    ServerCommand = 24,
+    ServerLoad = 25,
 }
 
 /// <summary>What the shim should do with the native handler call.</summary>
@@ -42,7 +48,7 @@ internal sealed class BedrockEvent
     /// <summary>The borrowed native player pointer, or zero when the event has none (mob death).</summary>
     public nint Player { get; init; }
 
-    /// <summary>The player's name, as the server reports it.</summary>
+    /// <summary>The player's name, as the server reports it; the console sender name for server commands.</summary>
     public string Name { get; init; } = string.Empty;
 
     /// <summary>The player's Xbox user id, or an empty string.</summary>
@@ -107,6 +113,12 @@ internal sealed class BedrockEvent
 
     /// <summary>The cook result stack amount, for block cook events on version 9 shims.</summary>
     public int ResultAmount { get; init; }
+
+    /// <summary>
+    /// The world-event state from the version 10 tail: <c>0</c>/<c>1</c> for weather and thunder
+    /// changes, and <c>0</c> for chunk, server and older records.
+    /// </summary>
+    public int State { get; init; }
 
     /// <summary>The item's identifier, for block break/place (the held item), drop and pickup events, and player interaction.</summary>
     public string ItemType { get; init; } = string.Empty;
@@ -256,7 +268,7 @@ internal sealed class BedrockEvent
     /// </summary>
     public string DeathMessageParameters { get; init; } = string.Empty;
 
-    /// <summary>The command line, for command events only.</summary>
+    /// <summary>The command line, for player and server command events only.</summary>
     public string Command { get; init; } = string.Empty;
 }
 

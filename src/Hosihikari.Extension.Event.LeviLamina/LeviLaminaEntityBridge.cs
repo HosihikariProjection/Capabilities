@@ -22,9 +22,11 @@ internal sealed unsafe class LeviLaminaEntityBridge : ILeviLaminaEntityBridge
     internal const uint Version1 = 1;
     internal const uint Version2 = 2;
     internal const uint Version3 = 3;
+    internal const uint Version4 = 4;
     internal const uint Version1Size = 112;
     internal const uint Version2Size = 192;
     internal const uint Version3Size = 240;
+    internal const uint Version4Size = 248;
 
     private readonly nint _library;
     private readonly Action<string> _log;
@@ -126,6 +128,7 @@ internal sealed unsafe class LeviLaminaEntityBridge : ILeviLaminaEntityBridge
     {
         var hasTail = native->Version >= Version2 && native->Size >= Version2Size;
         var hasBlockTail = native->Version >= Version3 && native->Size >= Version3Size;
+        var hasWorldTail = native->Version >= Version4 && native->Size >= Version4Size;
         return new()
         {
             Kind = native->Kind,
@@ -158,6 +161,7 @@ internal sealed unsafe class LeviLaminaEntityBridge : ILeviLaminaEntityBridge
             Direction = hasBlockTail ? native->Direction : -1,
             SourceAmount = hasBlockTail ? native->SourceAmount : 0,
             ResultAmount = hasBlockTail ? native->ResultAmount : 0,
+            State = hasWorldTail ? native->State : 0,
         };
     }
 
@@ -203,7 +207,11 @@ internal sealed unsafe class LeviLaminaEntityBridge : ILeviLaminaEntityBridge
 
         try
         {
-            if (native->Size < Version1Size || native->Version < Version1 || native->Version > Version3)
+            if (
+                native->Size < Version1Size
+                || native->Version < Version1
+                || native->Version > Version4
+            )
             {
                 _log(
                     $"Ignoring a LeviLamina entity event with size {native->Size} and version {native->Version}."
@@ -214,6 +222,7 @@ internal sealed unsafe class LeviLaminaEntityBridge : ILeviLaminaEntityBridge
             if (
                 (native->Version >= Version2 && native->Size < Version2Size)
                 || (native->Version >= Version3 && native->Size < Version3Size)
+                || (native->Version >= Version4 && native->Size < Version4Size)
             )
             {
                 _log(
@@ -242,6 +251,19 @@ internal sealed unsafe class LeviLaminaEntityBridge : ILeviLaminaEntityBridge
             {
                 _log(
                     $"Ignoring a LeviLamina block event with size {native->Size} and version {native->Version}."
+                );
+                return;
+            }
+
+            var isWorldEventKind =
+                native->Kind == (int)LeviLaminaEntityKind.ChunkLoad
+                || native->Kind == (int)LeviLaminaEntityKind.ChunkUnload
+                || native->Kind == (int)LeviLaminaEntityKind.WeatherChange
+                || native->Kind == (int)LeviLaminaEntityKind.ThunderChange;
+            if (isWorldEventKind && native->Version < Version4)
+            {
+                _log(
+                    $"Ignoring a LeviLamina world event with size {native->Size} and version {native->Version}."
                 );
                 return;
             }
@@ -323,4 +345,9 @@ internal struct NativeEntityEvent
     public int Direction;
     public int SourceAmount;
     public int ResultAmount;
+    public int Padding;
+
+    // Version 4 addition, at offset 240 after the version 3 tail's padding (244-247 is trailing
+    // padding for the 8-byte struct alignment).
+    public int State;
 }

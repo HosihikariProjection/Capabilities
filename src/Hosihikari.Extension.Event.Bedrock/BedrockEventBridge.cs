@@ -51,6 +51,11 @@ namespace Hosihikari.Extension.Event.Bedrock;
 /// cook, piston and leaves-decay kinds (16-19). Older shims keep writing their earlier versions
 /// for the older kinds; the new kinds require version 9 and the 624-byte record.
 /// </para>
+/// <para>
+/// Version 10 appends the world-event state after the version 9 record for chunk, weather,
+/// thunder, server-command and server-load kinds (20-25). Older shims keep writing their earlier
+/// versions for the older kinds; the new kinds require version 10 and the 632-byte record.
+/// </para>
 /// </remarks>
 internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
 {
@@ -61,7 +66,7 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
     private const string DetachExport = "hosihikari_bedrock_event_detach";
     private const string LastErrorExport = "hosihikari_bedrock_event_last_error";
 
-    private const uint EventVersion = 9;
+    private const uint EventVersion = 10;
     private const uint Version1Size = 96;
     private const uint Version2Size = 280;
     private const uint Version3Size = 304;
@@ -71,6 +76,7 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
     private const uint Version7Size = 496;
     private const uint Version8Size = 576;
     private const uint Version9Size = 624;
+    private const uint Version10Size = 632;
 
     private readonly nint _library;
     private readonly Action<string> _log;
@@ -245,6 +251,12 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                 return;
             }
 
+            var hasWorldTail = native->Version >= 10;
+            if (hasWorldTail && native->Size < Version10Size)
+            {
+                return;
+            }
+
             var sink = _sink;
             if (sink is null)
             {
@@ -280,8 +292,23 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
             {
                 return;
             }
+
+            var isWorldEvent =
+                kind
+                is BedrockEventKind.ChunkLoad
+                    or BedrockEventKind.ChunkUnload
+                    or BedrockEventKind.WeatherChange
+                    or BedrockEventKind.ThunderChange
+                    or BedrockEventKind.ServerCommand
+                    or BedrockEventKind.ServerLoad;
+            if (isWorldEvent && !hasWorldTail)
+            {
+                return;
+            }
+
             var isChat = kind == BedrockEventKind.Chat;
-            var isCommand = kind == BedrockEventKind.PlayerCommand;
+            var isCommand =
+                kind is BedrockEventKind.PlayerCommand or BedrockEventKind.ServerCommand;
             var rewriteCapacity =
                 (isChat || isCommand) && native->Rewrite != 0
                     ? (
@@ -353,6 +380,7 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
             var direction = -1;
             var sourceAmount = 0;
             var resultAmount = 0;
+            var state = 0;
             if (hasAppended)
             {
                 switch (kind)
@@ -535,6 +563,22 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                         blockType = Decode(native->BlockType);
                         blockStates = Decode(native->BlockStates);
                         break;
+                    case BedrockEventKind.ChunkLoad:
+                    case BedrockEventKind.ChunkUnload:
+                        world = Decode(native->World);
+                        x = native->X;
+                        z = native->Z;
+                        break;
+                    case BedrockEventKind.WeatherChange:
+                    case BedrockEventKind.ThunderChange:
+                        world = Decode(native->World);
+                        state = native->State;
+                        break;
+                    case BedrockEventKind.ServerCommand:
+                        command = Decode(native->Command);
+                        break;
+                    case BedrockEventKind.ServerLoad:
+                        break;
                 }
             }
 
@@ -560,6 +604,7 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                 Direction = direction,
                 SourceAmount = sourceAmount,
                 ResultAmount = resultAmount,
+                State = state,
                 ItemType = itemType,
                 Amount = amount,
                 ItemData = itemData,
@@ -627,7 +672,10 @@ internal sealed unsafe class BedrockEventBridge : IBedrockEventBridge
                     or BedrockEventKind.BlockCook
                     or BedrockEventKind.BlockPistonExtend
                     or BedrockEventKind.BlockPistonRetract
-                    or BedrockEventKind.LeavesDecay;
+                    or BedrockEventKind.LeavesDecay
+                    or BedrockEventKind.WeatherChange
+                    or BedrockEventKind.ThunderChange
+                    or BedrockEventKind.ServerCommand;
             if (kind == BedrockEventKind.EntityTeleport)
             {
                 native->ToX = decoded.ToX;
@@ -798,4 +846,9 @@ internal struct NativeEvent
     public int Direction;
     public int SourceAmount;
     public int ResultAmount;
+    public int Padding;
+
+    // Version 10 addition, at offset 624 after the version 9 tail's padding (628-631 is trailing
+    // padding for the 8-byte struct alignment).
+    public int State;
 }

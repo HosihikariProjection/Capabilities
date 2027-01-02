@@ -5,8 +5,9 @@ namespace Hosihikari.Extension.Event;
 /// <para>
 /// Endstone publishes this from its native <c>WeatherChangeEvent</c>; cancelling asks the carrier
 /// to keep the current weather state. <see cref="ToWeatherState"/> is the target state reported
-/// by the carrier and is read-only. LeviLamina and the self-hosted Bedrock carrier do not publish
-/// this event yet.
+/// by the carrier and is read-only. LeviLamina's entity bridge (version 4) and the self-hosted
+/// Bedrock carrier's event bridge (version 10) publish it from their weather-change records and
+/// write cancellation back; the native hooks are pending in the shim.
 /// </para>
 /// </remarks>
 public sealed class WeatherChangeEvent : CancellableExtensionEvent
